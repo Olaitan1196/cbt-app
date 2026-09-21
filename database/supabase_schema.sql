@@ -1,301 +1,352 @@
--- ============================================================
--- PassOnce CBT — SUPABASE DATABASE SCHEMA
--- ============================================================
--- WHAT THIS FILE DOES:
--- Creates every table the new server-based version of PassOnce CBT
--- needs: user profiles, devices, payment licenses, questions,
--- institutions, and the full Genius Competition + Leaderboard system.
---
--- HOW TO USE THIS FILE:
--- 1. Open your Supabase project
--- 2. Click "SQL Editor" on the left sidebar
--- 3. Paste this entire file in
--- 4. Click "Run"
--- ============================================================
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
 
-
--- ============================================================
--- 1. PROFILES TABLE
--- ============================================================
--- Supabase already has a built-in table called auth.users that
--- handles email + password login. We do NOT touch that table.
--- Instead, we create our OWN table called "profiles" that holds
--- everything else about the student: their username, name,
--- state, local government, and class level.
---
--- Each profile is linked to exactly one auth.users record using
--- the same id. This is the standard way Supabase apps work.
--- ============================================================
-
-create table profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  username text unique not null,
-  full_name text not null,
-  state text not null,
-  lga text not null,
+CREATE TABLE public.profiles (
+  id uuid NOT NULL,
+  username text NOT NULL UNIQUE,
+  full_name text NOT NULL,
+  state text NOT NULL,
+  lga text NOT NULL,
   class_level text,
-  is_paid boolean default false,
-  trial_start_date timestamp with time zone default now(),
-  created_at timestamp with time zone default now()
+  is_paid boolean DEFAULT false,
+  trial_start_date timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  email text UNIQUE,
+  subscription_tier text DEFAULT 'FREE'::text,
+  ai_feature_access boolean DEFAULT false,
+  selected_exam_body text,
+  selected_subjects ARRAY DEFAULT ARRAY[]::text[],
+  CONSTRAINT profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id)
 );
-
--- This makes searching by username fast, since students will log in with it
-create index idx_profiles_username on profiles(username);
-
-
--- ============================================================
--- 2. DEVICES TABLE
--- ============================================================
--- Tracks which physical device belongs to which user. This is how
--- we remember a device even after the app is uninstalled and
--- reinstalled, and how we stop one paid account from being used
--- on many devices at once.
--- ============================================================
-
-create table devices (
-  id uuid default gen_random_uuid() primary key,
-  user_id uuid references profiles(id) on delete cascade,
-  device_fingerprint text unique not null,
-  first_seen_at timestamp with time zone default now(),
-  is_locked boolean default false
+CREATE TABLE public.devices (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid UNIQUE,
+  device_fingerprint text NOT NULL UNIQUE,
+  first_seen_at timestamp with time zone DEFAULT now(),
+  is_locked boolean DEFAULT false,
+  CONSTRAINT devices_pkey PRIMARY KEY (id),
+  CONSTRAINT devices_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id)
 );
-
-create index idx_devices_fingerprint on devices(device_fingerprint);
-
-
--- ============================================================
--- 3. LICENSES TABLE
--- ============================================================
--- Tracks every payment made. This replaces the old local "license"
--- table that used to live only inside the phone. Now the SERVER
--- is the only source of truth for who has paid.
--- ============================================================
-
-create table licenses (
-  id uuid default gen_random_uuid() primary key,
-  user_id uuid references profiles(id) on delete cascade,
-  device_fingerprint text not null,
-  payment_reference text unique not null,
-  amount_kobo integer not null,
-  paid_at timestamp with time zone default now(),
-  is_active boolean default true
+CREATE TABLE public.licenses (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid,
+  device_fingerprint text NOT NULL,
+  payment_reference text NOT NULL UNIQUE,
+  amount_kobo integer NOT NULL,
+  paid_at timestamp with time zone DEFAULT now(),
+  is_active boolean DEFAULT true,
+  CONSTRAINT licenses_pkey PRIMARY KEY (id),
+  CONSTRAINT licenses_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id)
 );
-
-
--- ============================================================
--- 4. INSTITUTIONS TABLE
--- ============================================================
--- Same purpose as before: list of Post UTME institutions.
--- ============================================================
-
-create table institutions (
-  id bigint generated always as identity primary key,
-  name text not null,
-  abbreviation text,
-  category text not null,
-  state text,
-  has_post_utme boolean default true
-);
-
-
--- ============================================================
--- 5. QUESTIONS TABLE
--- ============================================================
--- Same 16 fields as your old local SQLite table. The difference
--- is this table now lives on the server. The app will DOWNLOAD
--- from this table instead of carrying questions inside the
--- install file.
--- ============================================================
-
-create table questions (
-  id bigint generated always as identity primary key,
-  exam_body text not null,
-  institution_id bigint references institutions(id),
-  year integer not null,
-  subject text not null,
+CREATE TABLE public.questions (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  exam_body text NOT NULL,
+  institution_id bigint,
+  year integer NOT NULL,
+  subject text NOT NULL,
   topic text,
-  question_text text not null,
-  option_a text not null,
-  option_b text not null,
-  option_c text not null,
-  option_d text not null,
+  question_text text NOT NULL,
+  option_a text NOT NULL,
+  option_b text NOT NULL,
+  option_c text NOT NULL,
+  option_d text NOT NULL,
   option_e text,
-  correct_option text not null,
+  correct_option text NOT NULL,
   explanation text,
   instruction text,
   passage text,
-  passage_group integer
+  passage_group integer,
+  ai_explanation text,
+  syllabus_source text,
+  CONSTRAINT questions_pkey PRIMARY KEY (id)
 );
-
-create index idx_questions_exam_subject on questions(exam_body, subject);
-
-
--- ============================================================
--- 6. GENIUS COMPETITIONS TABLE
--- ============================================================
--- Each row is ONE competition event, e.g. "JAMB Genius Weekly
--- Challenge #1". seconds_per_question is fixed at 15, matching
--- your instruction, but kept as a column in case you want to
--- change it for a future special event.
--- ============================================================
-
-create table competitions (
-  id uuid default gen_random_uuid() primary key,
-  title text not null,
-  subject text not null,
-  seconds_per_question integer default 15,
-  starts_at timestamp with time zone not null,
-  ends_at timestamp with time zone not null,
-  is_active boolean default true,
-  created_at timestamp with time zone default now()
+CREATE TABLE public.competition_seasons (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  jamb_year text NOT NULL,
+  starts_at timestamp with time zone NOT NULL,
+  ends_at timestamp with time zone NOT NULL,
+  seconds_per_question integer NOT NULL DEFAULT 60,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  ai_guidance_enabled boolean DEFAULT true,
+  CONSTRAINT competition_seasons_pkey PRIMARY KEY (id)
 );
-
-
--- ============================================================
--- 7. COMPETITION QUESTIONS TABLE
--- ============================================================
--- Links specific questions to a specific competition, in a fixed
--- order, so every participant answers the same questions in the
--- same sequence.
--- ============================================================
-
-create table competition_questions (
-  id bigint generated always as identity primary key,
-  competition_id uuid references competitions(id) on delete cascade,
-  question_id bigint references questions(id),
-  question_order integer not null
+CREATE TABLE public.competition_tiers (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  season_id uuid,
+  tier_number integer NOT NULL,
+  promotion_points numeric NOT NULL,
+  survival_points numeric NOT NULL,
+  is_entry_tier boolean DEFAULT false,
+  CONSTRAINT competition_tiers_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_tiers_season_id_fkey FOREIGN KEY (season_id) REFERENCES public.competition_seasons(id)
 );
-
-create index idx_comp_questions_competition on competition_questions(competition_id);
-
-
--- ============================================================
--- 8. COMPETITION SCORES TABLE
--- ============================================================
--- Every single answer a student submits during a competition is
--- recorded here as its own row. This is the raw data. The
--- leaderboard (next section) adds these rows up per student.
---
--- points is calculated using both correctness AND speed. The
--- exact formula will be applied in the app/server function, but
--- the important columns are is_correct and time_taken_ms.
--- ============================================================
-
-create table competition_scores (
-  id bigint generated always as identity primary key,
-  competition_id uuid references competitions(id) on delete cascade,
-  user_id uuid references profiles(id) on delete cascade,
-  question_id bigint references questions(id),
-  is_correct boolean not null,
-  time_taken_ms integer not null,
-  points integer not null default 0,
-  answered_at timestamp with time zone default now(),
-  unique (competition_id, user_id, question_id)
+CREATE TABLE public.competition_participants (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  season_id uuid,
+  user_id uuid,
+  jamb_reg_number text NOT NULL UNIQUE,
+  course_of_study text NOT NULL,
+  subject_english text NOT NULL DEFAULT 'English Language'::text,
+  subject_2 text NOT NULL,
+  subject_3 text NOT NULL,
+  subject_4 text NOT NULL,
+  current_tier integer NOT NULL,
+  demotions_count integer NOT NULL DEFAULT 0,
+  registered_at timestamp with time zone DEFAULT now(),
+  last_tier_change_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT competition_participants_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_participants_season_id_fkey FOREIGN KEY (season_id) REFERENCES public.competition_seasons(id),
+  CONSTRAINT competition_participants_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id)
 );
-
-create index idx_scores_competition_user on competition_scores(competition_id, user_id);
-
-
--- ============================================================
--- 9. LEADERBOARD VIEW
--- ============================================================
--- This is not a table you fill in yourself. It is a SAVED QUERY
--- that automatically adds up every student's points for a given
--- competition, and pulls in their username, state, and LGA so
--- the Genius Table can display everything in one single request.
--- ============================================================
-
-create view leaderboard as
-select
-  cs.competition_id,
-  p.id as user_id,
-  p.username,
-  p.full_name,
-  p.state,
-  p.lga,
-  sum(cs.points) as total_points,
-  count(*) filter (where cs.is_correct) as correct_answers,
-  sum(cs.time_taken_ms) as total_time_ms
-from competition_scores cs
-join profiles p on p.id = cs.user_id
-group by cs.competition_id, p.id, p.username, p.full_name, p.state, p.lga;
-
-
--- ============================================================
--- 10. ROW LEVEL SECURITY (IMPORTANT — DO NOT SKIP)
--- ============================================================
--- By default, Supabase blocks ALL access to a table until you
--- explicitly allow it. This is a safety feature. Without these
--- rules, no student would be able to read or write anything.
--- ============================================================
-
-alter table profiles enable row level security;
-alter table devices enable row level security;
-alter table licenses enable row level security;
-alter table questions enable row level security;
-alter table institutions enable row level security;
-alter table competitions enable row level security;
-alter table competition_questions enable row level security;
-alter table competition_scores enable row level security;
-
--- Anyone logged in can read their OWN profile
-create policy "Users can view own profile"
-  on profiles for select
-  using (auth.uid() = id);
-
--- Anyone logged in can update their OWN profile
-create policy "Users can update own profile"
-  on profiles for update
-  using (auth.uid() = id);
-
--- A new user can create their OWN profile during signup
-create policy "Users can insert own profile"
-  on profiles for insert
-  with check (auth.uid() = id);
-
--- Every logged in student can read the full leaderboard view
--- (this is public ranking info, everyone needs to see it)
-create policy "Anyone logged in can view profiles for leaderboard"
-  on profiles for select
-  using (auth.role() = 'authenticated');
-
--- Every logged in student can read questions (needed to download them)
-create policy "Authenticated users can read questions"
-  on questions for select
-  using (auth.role() = 'authenticated');
-
-create policy "Authenticated users can read institutions"
-  on institutions for select
-  using (auth.role() = 'authenticated');
-
-create policy "Authenticated users can read competitions"
-  on competitions for select
-  using (auth.role() = 'authenticated');
-
-create policy "Authenticated users can read competition questions"
-  on competition_questions for select
-  using (auth.role() = 'authenticated');
-
--- Students can only see and submit THEIR OWN competition scores directly.
--- (Total leaderboard numbers come from the "leaderboard" view above,
--- which is allowed because it only shows totals, not raw answer data.)
-create policy "Users can insert own scores"
-  on competition_scores for insert
-  with check (auth.uid() = user_id);
-
-create policy "Users can view own scores"
-  on competition_scores for select
-  using (auth.uid() = user_id);
-
--- Devices and licenses are private. Only the owning user can see their own.
-create policy "Users can view own devices"
-  on devices for select
-  using (auth.uid() = user_id);
-
-create policy "Users can view own licenses"
-  on licenses for select
-  using (auth.uid() = user_id);
-
--- ============================================================
--- END OF SCHEMA
--- ============================================================
+CREATE TABLE public.competition_tier_progress (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  participant_id uuid,
+  tier_number integer NOT NULL,
+  attempts_remaining integer NOT NULL DEFAULT 3,
+  total_attempts_lifetime integer NOT NULL DEFAULT 0,
+  total_correct_lifetime integer NOT NULL DEFAULT 0,
+  total_missed_lifetime integer NOT NULL DEFAULT 0,
+  latest_score numeric NOT NULL DEFAULT 0,
+  promoted_with_score numeric,
+  total_time_ms_lifetime bigint NOT NULL DEFAULT 0,
+  total_wrong_lifetime integer NOT NULL DEFAULT 0,
+  CONSTRAINT competition_tier_progress_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_tier_progress_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES public.competition_participants(id)
+);
+CREATE TABLE public.competition_attempts (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  participant_id uuid,
+  tier_number integer NOT NULL,
+  total_points numeric NOT NULL DEFAULT 0,
+  correct_count integer NOT NULL DEFAULT 0,
+  missed_count integer NOT NULL DEFAULT 0,
+  wrong_count integer NOT NULL DEFAULT 0,
+  started_at timestamp with time zone DEFAULT now(),
+  completed_at timestamp with time zone,
+  promoted boolean DEFAULT false,
+  CONSTRAINT competition_attempts_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_attempts_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES public.competition_participants(id)
+);
+CREATE TABLE public.competition_answers (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  attempt_id uuid,
+  question_id bigint,
+  subject text NOT NULL,
+  is_correct boolean NOT NULL DEFAULT false,
+  is_missed boolean NOT NULL DEFAULT false,
+  points_earned numeric NOT NULL DEFAULT 0,
+  time_taken_ms integer,
+  answered_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT competition_answers_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_answers_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES public.competition_attempts(id),
+  CONSTRAINT competition_answers_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.questions(id)
+);
+CREATE TABLE public.admins (
+  user_id uuid NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT admins_pkey PRIMARY KEY (user_id),
+  CONSTRAINT admins_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.broadcast_messages (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  body text NOT NULL,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT broadcast_messages_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.affiliates (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL UNIQUE,
+  full_name text NOT NULL,
+  email text NOT NULL,
+  phone text,
+  referral_code text NOT NULL UNIQUE,
+  status text NOT NULL DEFAULT 'active'::text,
+  bank_code text,
+  bank_name text,
+  account_number text,
+  account_name text,
+  paystack_recipient_code text,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT affiliates_pkey PRIMARY KEY (id),
+  CONSTRAINT affiliates_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.commission_settings (
+  id integer NOT NULL DEFAULT 1 CHECK (id = 1),
+  commission_type text NOT NULL DEFAULT 'percentage'::text,
+  commission_value numeric NOT NULL DEFAULT 10,
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT commission_settings_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.referred_students (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  affiliate_id uuid NOT NULL,
+  student_id uuid NOT NULL UNIQUE,
+  referral_code_used text NOT NULL,
+  has_paid boolean DEFAULT false,
+  paid_at timestamp with time zone,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT referred_students_pkey PRIMARY KEY (id),
+  CONSTRAINT referred_students_affiliate_id_fkey FOREIGN KEY (affiliate_id) REFERENCES public.affiliates(id),
+  CONSTRAINT referred_students_student_id_fkey FOREIGN KEY (student_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.affiliate_earnings (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  affiliate_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  amount numeric NOT NULL,
+  commission_type text NOT NULL,
+  commission_value numeric NOT NULL,
+  student_payment_amount numeric NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT affiliate_earnings_pkey PRIMARY KEY (id),
+  CONSTRAINT affiliate_earnings_affiliate_id_fkey FOREIGN KEY (affiliate_id) REFERENCES public.affiliates(id),
+  CONSTRAINT affiliate_earnings_student_id_fkey FOREIGN KEY (student_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.affiliate_withdrawals (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  affiliate_id uuid NOT NULL,
+  amount numeric NOT NULL,
+  status text NOT NULL DEFAULT 'pending'::text,
+  paystack_transfer_code text,
+  failure_reason text,
+  requested_at timestamp with time zone DEFAULT now(),
+  processed_at timestamp with time zone,
+  CONSTRAINT affiliate_withdrawals_pkey PRIMARY KEY (id),
+  CONSTRAINT affiliate_withdrawals_affiliate_id_fkey FOREIGN KEY (affiliate_id) REFERENCES public.affiliates(id)
+);
+CREATE TABLE public.student_selections (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL UNIQUE,
+  exam_body text NOT NULL,
+  selected_subjects ARRAY NOT NULL,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT student_selections_pkey PRIMARY KEY (id),
+  CONSTRAINT student_selections_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.user_subscription (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL UNIQUE,
+  tier text NOT NULL DEFAULT 'FREE'::text,
+  subscription_start timestamp with time zone DEFAULT now(),
+  subscription_end timestamp with time zone,
+  payment_date timestamp with time zone,
+  amount_paid numeric,
+  payment_reference text,
+  is_active boolean DEFAULT true,
+  created_at timestamp with time zone DEFAULT now(),
+  updated_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT user_subscription_pkey PRIMARY KEY (id),
+  CONSTRAINT user_subscription_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.study_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  subject text NOT NULL,
+  topic text NOT NULL,
+  session_type text NOT NULL DEFAULT 'learning'::text,
+  questions_asked integer DEFAULT 0,
+  correct_count integer DEFAULT 0,
+  accuracy numeric DEFAULT 0,
+  duration_minutes integer,
+  tokens_used integer DEFAULT 0,
+  started_at timestamp with time zone DEFAULT now(),
+  ended_at timestamp with time zone,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT study_sessions_pkey PRIMARY KEY (id),
+  CONSTRAINT study_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.ai_explanations (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  question_id bigint NOT NULL UNIQUE,
+  explanation_text text NOT NULL,
+  generated_by text DEFAULT 'gemini'::text,
+  tokens_used integer,
+  cached_at timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT ai_explanations_pkey PRIMARY KEY (id),
+  CONSTRAINT ai_explanations_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.questions(id)
+);
+CREATE TABLE public.ad_impressions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  ad_type text NOT NULL,
+  placement text NOT NULL,
+  clicked boolean DEFAULT false,
+  clicked_at timestamp with time zone,
+  timestamp timestamp with time zone DEFAULT now(),
+  CONSTRAINT ad_impressions_pkey PRIMARY KEY (id),
+  CONSTRAINT ad_impressions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+);
+CREATE TABLE public.competition_ai_guidance (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  competition_season_id uuid NOT NULL,
+  ai_recommendation text NOT NULL,
+  topics_to_focus ARRAY DEFAULT ARRAY[]::text[],
+  predicted_score numeric,
+  last_updated timestamp with time zone DEFAULT now(),
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT competition_ai_guidance_pkey PRIMARY KEY (id),
+  CONSTRAINT competition_ai_guidance_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
+  CONSTRAINT competition_ai_guidance_season_id_fkey FOREIGN KEY (competition_season_id) REFERENCES public.competition_seasons(id)
+);
+CREATE TABLE public.exam_bodies (
+  id text NOT NULL,
+  name text NOT NULL,
+  full_name text NOT NULL,
+  icon text NOT NULL,
+  description text,
+  is_active boolean DEFAULT true,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT exam_bodies_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.subjects (
+  id bigint NOT NULL DEFAULT nextval('subjects_id_seq'::regclass),
+  exam_body_id text NOT NULL,
+  name text NOT NULL,
+  order integer DEFAULT 0,
+  is_active boolean DEFAULT true,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT subjects_pkey PRIMARY KEY (id),
+  CONSTRAINT subjects_exam_body_id_fkey FOREIGN KEY (exam_body_id) REFERENCES public.exam_bodies(id)
+);
+CREATE TABLE public.institutions (
+  id bigint NOT NULL DEFAULT nextval('institutions_id_seq'::regclass),
+  name text NOT NULL,
+  abbreviation text,
+  category text NOT NULL,
+  state text,
+  has_post_utme boolean DEFAULT true,
+  is_active boolean DEFAULT true,
+  created_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT institutions_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.study_explanations (
+  id bigint NOT NULL DEFAULT nextval('study_explanations_id_seq'::regclass),
+  question_id bigint NOT NULL UNIQUE,
+  ai_explanation text NOT NULL,
+  is_active boolean DEFAULT true,
+  created_at timestamp without time zone DEFAULT now(),
+  updated_at timestamp without time zone DEFAULT now(),
+  CONSTRAINT study_explanations_pkey PRIMARY KEY (id),
+  CONSTRAINT study_explanations_question_id_fkey FOREIGN KEY (question_id) REFERENCES public.questions(id)
+);
+CREATE TABLE public.activation_codes (
+  id bigint NOT NULL DEFAULT nextval('activation_codes_id_seq'::regclass),
+  code text NOT NULL UNIQUE,
+  subscription_tier text NOT NULL,
+  duration_months integer,
+  amount_paid numeric,
+  created_at timestamp without time zone DEFAULT now(),
+  used_at timestamp without time zone,
+  used_by_user_id uuid,
+  is_active boolean DEFAULT true,
+  notes text,
+  CONSTRAINT activation_codes_pkey PRIMARY KEY (id),
+  CONSTRAINT activation_codes_used_by_user_id_fkey FOREIGN KEY (used_by_user_id) REFERENCES auth.users(id)
+);

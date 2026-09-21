@@ -15,6 +15,8 @@ import {
   Alert,
 } from 'react-native';
 import { COLORS } from '../constants/colors';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const SimulationQuizScreen = ({ route, navigation }) => {
   const {
@@ -32,6 +34,9 @@ const SimulationQuizScreen = ({ route, navigation }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [switchModal, setSwitchModal] = useState(false);
   const timerRef = useRef(null);
+
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { show: showInterstitial } = useInterstitialAd();
 
   // Same passage/instruction handling as the main quiz screen
   const [currentPassage, setCurrentPassage] = useState(null);
@@ -337,6 +342,10 @@ const SimulationQuizScreen = ({ route, navigation }) => {
                     const nextSubjectQuestions = allQuestions
                       .map((q, index) => ({ ...q, globalIndex: index }))
                       .filter((q) => q.simulation_subject === subject);
+
+                    if (isFreeTier) {
+                      showInterstitial();
+                    }
 
                     navigation.replace('SimulationQuiz', {
                       student,

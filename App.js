@@ -7,6 +7,8 @@ import { initDatabase } from './database/localCache';
 import SplashScreen from './app/index';
 import LoginScreen from './app/login';
 import RegisterScreen from './app/register';
+import OnboardingExamSelectScreen from './app/onboarding-exam-select';
+import OnboardingSubjectSelectScreen from './app/onboarding-subject-select';
 import DashboardScreen from './app/dashboard';
 import InstitutionSelectScreen from './app/institution-select';
 import SubjectSelectScreen from './app/subject-select';
@@ -29,13 +31,23 @@ import CompetitionAttemptResultsScreen from './app/competition-attempt-results';
 import GeniusTableScreen from './app/genius-table';
 import ForgotPasswordScreen from './app/forgot-password';
 import ResetPasswordScreen from './app/reset-password';
+import StudyHomeScreen from './app/study/home';
+import StudyTutorialScreen from './app/study/tutorial';
+import StudyTopicSelectScreen from './app/study/topic-select';
+import StudyQuizScreen from './app/study/quiz';
+import StudyResultsScreen from './app/study/results';
+import StudyPredictScoreScreen from './app/study/predict-score';
+import StudyScheduleScreen from './app/study/study-schedule';
+import SubscriptionScreen from './app/subscription'; // or wherever your subscription file is saved
+import MasterAjasaWelcomeScreen from './app/master-ajasa-welcome';
+
 const Stack = createStackNavigator();
 
 export default function App() {
   const [dbReady, setDbReady] = useState(false);
   const [dbError, setDbError] = useState(null);
 
-useEffect(() => {
+  useEffect(() => {
     initDatabase()
       .then(() => setDbReady(true))
       .catch((error) => setDbError(error.message));
@@ -68,31 +80,42 @@ useEffect(() => {
           initialRouteName="Splash"
           screenOptions={{ headerShown: false }}
         >
-        <Stack.Screen name="Splash" component={SplashScreen} />
-        <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="Register" component={RegisterScreen} />
-        <Stack.Screen name="Dashboard" component={DashboardScreen} />
-        <Stack.Screen name="InstitutionSelect" component={InstitutionSelectScreen} />
-        <Stack.Screen name="SubjectSelect" component={SubjectSelectScreen} />
-        <Stack.Screen name="TopicFilter" component={TopicFilterScreen} />
-        <Stack.Screen name="Quiz" component={QuizScreen} />
-        <Stack.Screen name="Results" component={ResultsScreen} />
-        <Stack.Screen name="JambSimulation" component={JambSimulationScreen} />
-        <Stack.Screen name="SimulationLobby" component={SimulationLobbyScreen} />
-        <Stack.Screen name="SimulationQuiz" component={SimulationQuizScreen} />
-        <Stack.Screen name="SimulationResults" component={SimulationResultsScreen} />
-        <Stack.Screen name="Notebook" component={NotebookScreen} />
-        <Stack.Screen name="Performance" component={PerformanceScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
-        <Stack.Screen name="Payment" component={PaymentScreen} />
-        <Stack.Screen name="TrialExpired" component={TrialExpiredScreen} />
-        <Stack.Screen name="GeniusCompetition" component={GeniusCompetitionScreen} />
-        <Stack.Screen name="CompetitionAttempt" component={CompetitionAttemptScreen} />
-        <Stack.Screen name="CompetitionQuiz" component={CompetitionQuizScreen} />
-        <Stack.Screen name="CompetitionAttemptResults" component={CompetitionAttemptResultsScreen} />
-        <Stack.Screen name="GeniusTable" component={GeniusTableScreen} />
-        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
-        <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+          <Stack.Screen name="Splash" component={SplashScreen} />
+          <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="Register" component={RegisterScreen} />
+          <Stack.Screen name="OnboardingExamSelect" component={OnboardingExamSelectScreen} />
+          <Stack.Screen name="OnboardingSubjectSelect" component={OnboardingSubjectSelectScreen} />
+          <Stack.Screen name="Dashboard" component={DashboardScreen} />
+          <Stack.Screen name="InstitutionSelect" component={InstitutionSelectScreen} />
+          <Stack.Screen name="SubjectSelect" component={SubjectSelectScreen} />
+          <Stack.Screen name="TopicFilter" component={TopicFilterScreen} />
+          <Stack.Screen name="Quiz" component={QuizScreen} />
+          <Stack.Screen name="Results" component={ResultsScreen} />
+          <Stack.Screen name="JambSimulation" component={JambSimulationScreen} />
+          <Stack.Screen name="SimulationLobby" component={SimulationLobbyScreen} />
+          <Stack.Screen name="SimulationQuiz" component={SimulationQuizScreen} />
+          <Stack.Screen name="SimulationResults" component={SimulationResultsScreen} />
+          <Stack.Screen name="Notebook" component={NotebookScreen} />
+          <Stack.Screen name="Performance" component={PerformanceScreen} />
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="Payment" component={PaymentScreen} />
+          <Stack.Screen name="TrialExpired" component={TrialExpiredScreen} />
+          <Stack.Screen name="GeniusCompetition" component={GeniusCompetitionScreen} />
+          <Stack.Screen name="CompetitionAttempt" component={CompetitionAttemptScreen} />
+          <Stack.Screen name="CompetitionQuiz" component={CompetitionQuizScreen} />
+          <Stack.Screen name="CompetitionAttemptResults" component={CompetitionAttemptResultsScreen} />
+          <Stack.Screen name="GeniusTable" component={GeniusTableScreen} />
+          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+          <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+          <Stack.Screen name="StudyHome" component={StudyHomeScreen} />
+          <Stack.Screen name="StudyTutorial" component={StudyTutorialScreen} />
+          <Stack.Screen name="StudyTopicSelect" component={StudyTopicSelectScreen} />
+          <Stack.Screen name="StudyQuiz" component={StudyQuizScreen} />
+          <Stack.Screen name="StudyResults" component={StudyResultsScreen} />
+          <Stack.Screen name="StudyPredictScore" component={StudyPredictScoreScreen} />
+          <Stack.Screen name="StudySchedule" component={StudyScheduleScreen} />
+          <Stack.Screen name="Subscription" component={SubscriptionScreen} />
+          <Stack.Screen name="MasterAjasaWelcome" component={MasterAjasaWelcomeScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </GestureHandlerRootView>

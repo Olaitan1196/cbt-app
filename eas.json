@@ -6,7 +6,10 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "KOTLIN_VERSION": "2.2.20"
+      }
     },
     "preview": {
       "distribution": "internal",

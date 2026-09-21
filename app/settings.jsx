@@ -14,9 +14,14 @@ import {
   Modal,
 } from "react-native";
 import { COLORS } from "../constants/colors";
-import { getDb, getCachedSubjects, downloadAndCacheQuestions } from '../database/localCache';
+import {
+  getDb,
+  getCachedSubjects,
+  downloadAndCacheQuestions,
+} from "../database/localCache";
 import { updatePassword, logoutStudent } from "../services/authService";
 import AppTextInput from "../components/AppTextInput";
+import { clearOnboardingCache } from "../utils/onboarding";
 
 const CLASS_LEVELS = ["SSS1", "SSS2", "SSS3", "Graduate"];
 
@@ -29,39 +34,47 @@ const SettingsScreen = ({ route, navigation }) => {
   const [editName, setEditName] = useState(student.name);
   const [editClass, setEditClass] = useState(student.class_level);
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshProgress, setRefreshProgress] = useState('');
+  const [refreshProgress, setRefreshProgress] = useState("");
   const [passwordModal, setPasswordModal] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
 
   const handleRefreshQuestions = async () => {
     setRefreshing(true);
-    setRefreshProgress('Checking what needs updating...');
+    setRefreshProgress("Checking what needs updating...");
 
     try {
       const cachedSubjects = await getCachedSubjects();
 
       if (cachedSubjects.length === 0) {
         setRefreshing(false);
-        Alert.alert('Nothing to Refresh', 'You have not downloaded any subjects yet.');
+        Alert.alert(
+          "Nothing to Refresh",
+          "You have not downloaded any subjects yet.",
+        );
         return;
       }
 
       for (let i = 0; i < cachedSubjects.length; i++) {
         const { exam_body, subject } = cachedSubjects[i];
-        setRefreshProgress(`Updating ${subject} (${i + 1} of ${cachedSubjects.length})...`);
+        setRefreshProgress(
+          `Updating ${subject} (${i + 1} of ${cachedSubjects.length})...`,
+        );
         await downloadAndCacheQuestions(exam_body, subject, true); // true = force refresh
       }
 
       setRefreshing(false);
       Alert.alert(
-        'Questions Updated',
-        `${cachedSubjects.length} subject${cachedSubjects.length !== 1 ? 's have' : ' has'} been refreshed with the latest questions.`
+        "Questions Updated",
+        `${cachedSubjects.length} subject${cachedSubjects.length !== 1 ? "s have" : " has"} been refreshed with the latest questions.`,
       );
     } catch (error) {
       setRefreshing(false);
-      Alert.alert('Update Failed', 'Could not refresh questions. Please check your internet connection and try again.');
+      Alert.alert(
+        "Update Failed",
+        "Could not refresh questions. Please check your internet connection and try again.",
+      );
     }
   };
 
@@ -144,38 +157,37 @@ const SettingsScreen = ({ route, navigation }) => {
       await updatePassword(newPassword);
       setChangingPassword(false);
       setPasswordModal(false);
-      setNewPassword('');
-      setConfirmPassword('');
+      setNewPassword("");
+      setConfirmPassword("");
       Alert.alert("Success", "Your password has been changed.");
     } catch (error) {
       setChangingPassword(false);
-      Alert.alert("Error", error.message || "Could not change password. Please try again.");
+      Alert.alert(
+        "Error",
+        error.message || "Could not change password. Please try again.",
+      );
     }
   };
 
   const handleLogout = () => {
-    Alert.alert(
-      "Log Out",
-      "Are you sure you want to log out?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Log Out",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await logoutStudent();
-              navigation.reset({
-                index: 0,
-                routes: [{ name: "Login" }],
-              });
-            } catch (error) {
-              Alert.alert("Error", "Could not log out. Please try again.");
-            }
-          },
+    Alert.alert("Log Out", "Are you sure you want to log out?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Log Out",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await logoutStudent();
+            navigation.reset({
+              index: 0,
+              routes: [{ name: "Login" }],
+            });
+          } catch (error) {
+            Alert.alert("Error", "Could not log out. Please try again.");
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   return (
@@ -233,7 +245,8 @@ const SettingsScreen = ({ route, navigation }) => {
             <Text style={styles.detailValueSmall}>
               {student.device_id?.slice(0, 16)}...
             </Text>
-            <View style={styles.detailDivider} />
+          </View>
+          <View style={styles.detailDivider} />
           <TouchableOpacity
             style={styles.detailRow}
             onPress={() => setPasswordModal(true)}
@@ -241,28 +254,32 @@ const SettingsScreen = ({ route, navigation }) => {
             <Text style={styles.detailLabel}>Password</Text>
             <Text style={styles.detailValue}>Change →</Text>
           </TouchableOpacity>
-          </View>
         </View>
 
         {/* ── SUBSCRIPTION SECTION ── */}
         <Text style={styles.sectionTitle}>Subscription</Text>
 
-        <View style={styles.subscriptionCard}>
-          <View style={styles.subscriptionLeft}>
-            <Text style={styles.subscriptionIcon}>{trialStatus.icon}</Text>
-            <View>
-              <Text style={styles.subscriptionTitle}>Access Status</Text>
-              <Text
-                style={[
-                  styles.subscriptionStatus,
-                  { color: trialStatus.color },
-                ]}
-              >
-                {trialStatus.label}
-              </Text>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate("Subscription", { student })}
+        >
+          <View style={styles.subscriptionCard}>
+            <View style={styles.subscriptionLeft}>
+              <Text style={styles.subscriptionIcon}>{trialStatus.icon}</Text>
+              <View>
+                <Text style={styles.subscriptionTitle}>Access Status</Text>
+                <Text
+                  style={[
+                    styles.subscriptionStatus,
+                    { color: trialStatus.color },
+                  ]}
+                >
+                  {trialStatus.label}
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
+        </TouchableOpacity>
 
         {/* Show pay button if not paid */}
         {!student.is_paid && (
@@ -281,9 +298,9 @@ const SettingsScreen = ({ route, navigation }) => {
 
         <View style={styles.detailCard}>
           <Text style={styles.refreshNote}>
-            Downloaded questions stay on your device permanently once
-            saved. If new questions have been added for a subject you
-            already downloaded, tap below to get the latest version.
+            Downloaded questions stay on your device permanently once saved. If
+            new questions have been added for a subject you already downloaded,
+            tap below to get the latest version.
           </Text>
 
           <TouchableOpacity
@@ -292,7 +309,9 @@ const SettingsScreen = ({ route, navigation }) => {
             disabled={refreshing}
           >
             <Text style={styles.refreshButtonText}>
-              {refreshing ? refreshProgress || 'Updating...' : '🔄 Refresh Downloaded Questions'}
+              {refreshing
+                ? refreshProgress || "Updating..."
+                : "🔄 Refresh Downloaded Questions"}
             </Text>
           </TouchableOpacity>
         </View>
@@ -341,6 +360,19 @@ const SettingsScreen = ({ route, navigation }) => {
             © 2026 PassOnce CBT. All rights reserved.
           </Text>
         </View>
+
+        <TouchableOpacity
+          style={styles.logoutButton}
+          onPress={async () => {
+            await clearOnboardingCache(student.id);
+            alert("Onboarding reset! Log out and back in to see it again.");
+          }}
+        >
+          <Text style={styles.logoutButtonText}>
+            Reset Onboarding (Testing)
+          </Text>
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Text style={styles.logoutButtonText}>🚪 Log Out</Text>
         </TouchableOpacity>
@@ -445,7 +477,7 @@ const SettingsScreen = ({ route, navigation }) => {
               disabled={changingPassword}
             >
               <Text style={styles.saveButtonText}>
-                {changingPassword ? 'Updating...' : 'Update Password'}
+                {changingPassword ? "Updating..." : "Update Password"}
               </Text>
             </TouchableOpacity>
 
@@ -453,8 +485,8 @@ const SettingsScreen = ({ route, navigation }) => {
               style={styles.cancelButton}
               onPress={() => {
                 setPasswordModal(false);
-                setNewPassword('');
-                setConfirmPassword('');
+                setNewPassword("");
+                setConfirmPassword("");
               }}
             >
               <Text style={styles.cancelText}>Cancel</Text>
@@ -582,11 +614,11 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderRadius: 10,
     padding: 14,
-    alignItems: 'center',
+    alignItems: "center",
   },
   refreshButtonText: {
     color: COLORS.white,
-    fontWeight: 'bold',
+    fontWeight: "bold",
     fontSize: 14,
   },
   subscriptionCard: {

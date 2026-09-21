@@ -16,7 +16,7 @@ import { getDb } from '../database/localCache';
 const QUESTION_COUNTS = [10, 20, 30, 50, 100];
 
 // Timer options in minutes
-const TIMER_OPTIONS = [15, 20, 30, 45, 60, 90];
+const TIMER_OPTIONS = [10, 15, 20, 30, 45, 60, 90];
 
 const TopicFilterScreen = ({ route, navigation }) => {
   const { student, examBody, institution, subject } = route.params;
@@ -27,7 +27,7 @@ const TopicFilterScreen = ({ route, navigation }) => {
   const [modalVisible, setModalVisible] = useState(false);
 
   // What the student selected
-  const [selectedTopic, setSelectedTopic] = useState(null);
+  const [selectedTopics, setSelectedTopics] = useState([]); // NOW AN ARRAY
   const [availableCount, setAvailableCount] = useState(0);
   const [availableYears, setAvailableYears] = useState([]);
 
@@ -48,7 +48,14 @@ const TopicFilterScreen = ({ route, navigation }) => {
       const db = await getDb();
       let results = [];
 
+      // DEBUG: Log what we're trying to search for
+      console.log('\n=== TOPIC FILTER DEBUG ===');
+      console.log('examBody:', examBody, typeof examBody);
+      console.log('subject:', subject, typeof subject);
+      console.log('institution:', institution);
+
       if (examBody === 'POST_UTME' && institution) {
+        console.log('Using POST_UTME query with institution...');
         results = await db.getAllSync(
           `SELECT DISTINCT topic FROM questions
            WHERE exam_body = ? AND subject = ? AND institution_id = ?
@@ -57,6 +64,7 @@ const TopicFilterScreen = ({ route, navigation }) => {
           [examBody, subject, institution.id]
         );
       } else {
+        console.log('Using general query (no institution)...');
         results = await db.getAllSync(
           `SELECT DISTINCT topic FROM questions
            WHERE exam_body = ? AND subject = ?
@@ -66,21 +74,68 @@ const TopicFilterScreen = ({ route, navigation }) => {
         );
       }
 
+      console.log('Topics query returned:', results.length, 'results');
+      if (results.length > 0) {
+        console.log('Topics found:', results.map((t) => t.topic));
+      }
+      
+      // DEBUG: Also check how many TOTAL questions exist for this exam body + subject
+      const countResult = await db.getFirstSync(
+        `SELECT COUNT(*) as count FROM questions WHERE exam_body = ? AND subject = ?`,
+        [examBody, subject]
+      );
+      console.log('Total questions for exam_body=' + examBody + ', subject=' + subject + ':', countResult?.count);
+
+      // DEBUG: Check all distinct exam bodies in database
+      const allExamBodies = await db.getAllSync(
+        `SELECT DISTINCT exam_body FROM questions ORDER BY exam_body ASC`
+      );
+      console.log('All exam bodies in database:', allExamBodies.map((e) => e.exam_body));
+
+      // DEBUG: Check all distinct subjects for this exam body
+      const allSubjects = await db.getAllSync(
+        `SELECT DISTINCT subject FROM questions WHERE exam_body = ? ORDER BY subject ASC`,
+        [examBody]
+      );
+      console.log('All subjects for exam_body=' + examBody + ':', allSubjects.map((s) => s.subject));
+
+      // DEBUG: Check sample questions from this exam body + subject
+      const sampleQuestions = await db.getAllSync(
+        `SELECT id, exam_body, subject, topic FROM questions WHERE exam_body = ? AND subject = ? LIMIT 3`,
+        [examBody, subject]
+      );
+      console.log('Sample questions:', sampleQuestions);
+
+      console.log('=== END DEBUG ===\n');
+
       setTopics(results.map((t) => t.topic));
     } catch (error) {
       console.log('Topic load error:', error);
+      console.error('Full error:', error);
     } finally {
       setLoading(false);
     }
   };
 
-  // Get all distinct years available for this selection
-  const getAvailableYears = async (topic) => {
+  // Toggle topic selection (multiple selection)
+  const toggleTopic = (topic) => {
+    setSelectedTopics((prev) => {
+      if (prev.includes(topic)) {
+        return prev.filter((t) => t !== topic);
+      } else {
+        return [...prev, topic];
+      }
+    });
+  };
+
+  // Get all distinct years available for selected topics or all if none selected
+  const getAvailableYears = async (topicsToCheck) => {
     try {
       const db = await getDb();
       let results = [];
 
-      if (topic === null) {
+      if (topicsToCheck.length === 0) {
+        // Get all years for all topics
         if (examBody === 'POST_UTME' && institution) {
           results = await db.getAllSync(
             `SELECT DISTINCT year FROM questions
@@ -97,19 +152,21 @@ const TopicFilterScreen = ({ route, navigation }) => {
           );
         }
       } else {
+        // Get years for selected topics
+        const topicPlaceholders = topicsToCheck.map(() => '?').join(',');
         if (examBody === 'POST_UTME' && institution) {
           results = await db.getAllSync(
             `SELECT DISTINCT year FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ? AND institution_id = ?
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders}) AND institution_id = ?
              ORDER BY year ASC`,
-            [examBody, subject, topic, institution.id]
+            [examBody, subject, ...topicsToCheck, institution.id]
           );
         } else {
           results = await db.getAllSync(
             `SELECT DISTINCT year FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ?
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders})
              ORDER BY year ASC`,
-            [examBody, subject, topic]
+            [examBody, subject, ...topicsToCheck]
           );
         }
       }
@@ -120,12 +177,13 @@ const TopicFilterScreen = ({ route, navigation }) => {
     }
   };
 
-  const getAvailableCount = async (topic) => {
+  const getAvailableCount = async (topicsToCheck) => {
     try {
       const db = await getDb();
       let result;
 
-      if (topic === null) {
+      if (topicsToCheck.length === 0) {
+        // Count all questions
         if (examBody === 'POST_UTME' && institution) {
           result = db.getFirstSync(
             `SELECT COUNT(*) as count FROM questions
@@ -140,17 +198,19 @@ const TopicFilterScreen = ({ route, navigation }) => {
           );
         }
       } else {
+        // Count questions for selected topics
+        const topicPlaceholders = topicsToCheck.map(() => '?').join(',');
         if (examBody === 'POST_UTME' && institution) {
           result = db.getFirstSync(
             `SELECT COUNT(*) as count FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ? AND institution_id = ?`,
-            [examBody, subject, topic, institution.id]
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders}) AND institution_id = ?`,
+            [examBody, subject, ...topicsToCheck, institution.id]
           );
         } else {
           result = db.getFirstSync(
             `SELECT COUNT(*) as count FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ?`,
-            [examBody, subject, topic]
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders})`,
+            [examBody, subject, ...topicsToCheck]
           );
         }
       }
@@ -161,11 +221,12 @@ const TopicFilterScreen = ({ route, navigation }) => {
     }
   };
 
-  const handleTopicTap = async(topic) => {
-    const count = await getAvailableCount(topic);
-    const years = await getAvailableYears(topic);
+  // Handle when user taps "All Topics" - special case
+  const handleAllTopicsTap = async () => {
+    const count = await getAvailableCount([]);
+    const years = await getAvailableYears([]);
 
-    setSelectedTopic(topic);
+    setSelectedTopics([]); // Empty array = all topics
     setAvailableCount(count);
     setAvailableYears(years);
 
@@ -173,13 +234,34 @@ const TopicFilterScreen = ({ route, navigation }) => {
     setSelectedCount(null);
     setSelectedTimer(null);
     setYearMode('all');
-    // Safety check: make sure years array has items before accessing indices
     setYearFrom(years.length > 0 ? years[0] : null);
     setYearTo(years.length > 0 ? years[years.length - 1] : null);
 
     setModalVisible(true);
-    
-  }; 
+  };
+
+  // Handle when user confirms topic selection
+  const handleTopicsSelected = async () => {
+    if (selectedTopics.length === 0) {
+      alert('Please select at least one topic');
+      return;
+    }
+
+    const count = await getAvailableCount(selectedTopics);
+    const years = await getAvailableYears(selectedTopics);
+
+    setAvailableCount(count);
+    setAvailableYears(years);
+
+    // Reset all choices
+    setSelectedCount(null);
+    setSelectedTimer(null);
+    setYearMode('all');
+    setYearFrom(years.length > 0 ? years[0] : null);
+    setYearTo(years.length > 0 ? years[years.length - 1] : null);
+
+    setModalVisible(true);
+  };
 
   const handleStartQuiz = () => {
     if (!selectedCount) {
@@ -198,7 +280,7 @@ const TopicFilterScreen = ({ route, navigation }) => {
       examBody,
       institution,
       subject,
-      topic: selectedTopic,
+      topics: selectedTopics.length > 0 ? selectedTopics : null, // null = all topics
       questionCount: selectedCount,
       timerMinutes: selectedTimer,
       yearFrom: yearMode === 'range' ? yearFrom : null,
@@ -220,9 +302,10 @@ const TopicFilterScreen = ({ route, navigation }) => {
         <Text style={styles.headerSubtitle}>{examBody}</Text>
       </View>
 
+      {/* ── ALL TOPICS BUTTON ── */}
       <TouchableOpacity
         style={styles.allTopicsButton}
-        onPress={() => handleTopicTap(null)}
+        onPress={handleAllTopicsTap}
       >
         <View style={styles.allTopicsLeft}>
           <Text style={styles.allTopicsIcon}>🎯</Text>
@@ -238,7 +321,7 @@ const TopicFilterScreen = ({ route, navigation }) => {
 
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>or choose a specific topic</Text>
+        <Text style={styles.dividerText}>or choose specific topics</Text>
         <View style={styles.dividerLine} />
       </View>
 
@@ -256,21 +339,52 @@ const TopicFilterScreen = ({ route, navigation }) => {
           </Text>
         </View>
       ) : (
-        <FlatList
-          data={topics}
-          keyExtractor={(item) => item}
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.topicCard}
-              onPress={() => handleTopicTap(item)}
-            >
-              <Text style={styles.topicBullet}>📌</Text>
-              <Text style={styles.topicName}>{item}</Text>
-              <Text style={styles.arrow}>›</Text>
-            </TouchableOpacity>
-          )}
-        />
+        <ScrollView
+          style={styles.topicsScrollView}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.listContent}>
+            {topics.map((topic) => {
+              const isSelected = selectedTopics.includes(topic);
+              return (
+                <TouchableOpacity
+                  key={topic}
+                  style={[
+                    styles.topicCard,
+                    isSelected && styles.topicCardSelected,
+                  ]}
+                  onPress={() => toggleTopic(topic)}
+                >
+                  <Text style={styles.topicBullet}>
+                    {isSelected ? '☑️' : '☐'}
+                  </Text>
+                  <Text style={[
+                    styles.topicName,
+                    isSelected && styles.topicNameSelected,
+                  ]}>
+                    {topic}
+                  </Text>
+                  <Text style={styles.arrow}>›</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </ScrollView>
+      )}
+
+      {/* ── SELECTED TOPICS SUMMARY ── */}
+      {selectedTopics.length > 0 && (
+        <View style={styles.selectedSummary}>
+          <Text style={styles.selectedSummaryText}>
+            {selectedTopics.length} topic{selectedTopics.length !== 1 ? 's' : ''} selected
+          </Text>
+          <TouchableOpacity
+            style={styles.proceedButton}
+            onPress={handleTopicsSelected}
+          >
+            <Text style={styles.proceedButtonText}>Continue →</Text>
+          </TouchableOpacity>
+        </View>
       )}
 
       {/* ── SETTINGS MODAL ── */}
@@ -287,7 +401,9 @@ const TopicFilterScreen = ({ route, navigation }) => {
               {/* Modal Title */}
               <Text style={styles.modalTitle}>Quiz Settings</Text>
               <Text style={styles.modalSubtitle}>
-                {selectedTopic === null ? 'All Topics' : selectedTopic}
+                {selectedTopics.length === 0
+                  ? 'All Topics'
+                  : `${selectedTopics.length} Topic${selectedTopics.length !== 1 ? 's' : ''} Selected`}
               </Text>
 
               <View style={styles.availableRow}>
@@ -573,6 +689,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
   },
+  topicsScrollView: {
+    flex: 1,
+  },
   listContent: { paddingHorizontal: 16, paddingBottom: 30 },
   topicCard: {
     backgroundColor: COLORS.white,
@@ -582,9 +701,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     elevation: 1,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+  },
+  topicCardSelected: {
+    backgroundColor: '#eef0ff',
+    borderColor: COLORS.primary,
   },
   topicBullet: { fontSize: 16, marginRight: 12 },
-  topicName: { flex: 1, fontSize: 14, color: COLORS.textDark, fontWeight: '500' },
+  topicName: {
+    flex: 1,
+    fontSize: 14,
+    color: COLORS.textDark,
+    fontWeight: '500',
+  },
+  topicNameSelected: {
+    color: COLORS.primary,
+    fontWeight: 'bold',
+  },
+  selectedSummary: {
+    backgroundColor: COLORS.primary,
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  selectedSummaryText: {
+    color: COLORS.white,
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  proceedButton: {
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  proceedButtonText: {
+    color: COLORS.white,
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',

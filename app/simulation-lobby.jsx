@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { getDb } from '../database/localCache';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const SimulationLobbyScreen = ({ route, navigation }) => {
   const {
@@ -40,6 +42,9 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
   const [unansweredCount, setUnansweredCount] = useState(0);
   const [unansweredBySubject, setUnansweredBySubject] = useState({});
   const timerRef = useRef(null);
+
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { show: showInterstitial } = useInterstitialAd();
 
   useEffect(() => {
     startTimer();
@@ -94,6 +99,10 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
     const subjectQuestions = allQuestions
       .map((q, index) => ({ ...q, globalIndex: index }))
       .filter((q) => q.simulation_subject === subject);
+
+    if (isFreeTier) {
+      showInterstitial();
+    }
 
     navigation.navigate('SimulationQuiz', {
       student,
@@ -216,6 +225,10 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
             [student.id, answer.question_id, today]
           );
         }
+      }
+
+      if (isFreeTier) {
+        showInterstitial();
       }
 
       navigation.replace('SimulationResults', {

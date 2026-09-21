@@ -16,6 +16,8 @@ import {
   getOrCreateTierProgress,
   startAttempt,
 } from '../services/competitionAttemptService';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const ENGLISH = 'English Language';
 
@@ -30,6 +32,9 @@ export default function CompetitionAttemptScreen({ route, navigation }) {
   const [participant, setParticipant] = useState(null);
   const [tierInfo, setTierInfo] = useState(null);
   const [tierProgress, setTierProgress] = useState(null);
+
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { show: showInterstitial } = useInterstitialAd();
 
   useEffect(() => {
     loadState();
@@ -122,6 +127,10 @@ export default function CompetitionAttemptScreen({ route, navigation }) {
       const attempt = await startAttempt(participant.id, participant.current_tier);
 
       setPreparing(false);
+
+      if (isFreeTier) {
+        showInterstitial();
+      }
 
       navigation.replace('CompetitionQuiz', {
         student,

@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { getDb } from '../database/localCache';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const QuizScreen = ({ route, navigation }) => {
   const {
@@ -17,7 +19,7 @@ const QuizScreen = ({ route, navigation }) => {
     examBody,
     institution,
     subject,
-    topic,
+    topics,
     questionCount,
     timerMinutes,
     yearFrom,
@@ -39,17 +41,26 @@ const QuizScreen = ({ route, navigation }) => {
 
   const timerRef = useRef(null);
 
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { isLoaded: interstitialLoaded, show: showInterstitial } = useInterstitialAd();
+  const hasShownPreQuizAd = useRef(false);
+
   useEffect(() => {
     loadQuestions();
     return () => clearInterval(timerRef.current);
   }, []);
 
-  useEffect(() => {
+ useEffect(() => {
     if (questions.length > 0) {
       startTimer();
       updatePassageAndInstruction(0);
+
+      if (isFreeTier && interstitialLoaded && !hasShownPreQuizAd.current) {
+        hasShownPreQuizAd.current = true;
+        showInterstitial();
+      }
     }
-  }, [questions]);
+  }, [questions, isFreeTier, interstitialLoaded, showInterstitial]);
 
   // When current question changes, update the passage and instruction
   useEffect(() => {
@@ -110,27 +121,37 @@ const QuizScreen = ({ route, navigation }) => {
         yearFrom && yearTo
           ? `AND year >= ${yearFrom} AND year <= ${yearTo}`
           : '';
-      console.log(`Attempting fetch: Body=${examBody}, Subj=${subject}, Topic=${topic}, Limit=${limit}`);
 
-      if (topic) {
+      console.log(
+        `Quiz: Body=${examBody}, Subject=${subject}, Topics=${topics}, Limit=${limit}`
+      );
+
+      // Determine if we have topics or all topics
+      const hasSpecificTopics = topics && topics.length > 0;
+
+      if (hasSpecificTopics) {
+        // Query for MULTIPLE specific topics
+        const topicPlaceholders = topics.map(() => '?').join(',');
+
         if (examBody === 'POST_UTME' && institution) {
           results = await db.getAllSync(
             `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ? AND institution_id = ?
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders}) AND institution_id = ?
              ${yearClause}
              ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, topic, institution.id, limit]
+            [examBody, subject, ...topics, institution.id, limit]
           );
         } else {
           results = await db.getAllSync(
             `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic = ?
+             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders})
              ${yearClause}
              ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, topic, limit]
+            [examBody, subject, ...topics, limit]
           );
         }
       } else {
+        // Query for ALL topics (no topic filter)
         if (examBody === 'POST_UTME' && institution) {
           results = await db.getAllSync(
             `SELECT * FROM questions
@@ -149,7 +170,10 @@ const QuizScreen = ({ route, navigation }) => {
           );
         }
       }
-      console.log(`Successfully fetched ${results ? results.length : 0} questions from DB.`);
+
+      console.log(
+        `Successfully fetched ${results ? results.length : 0} questions from DB.`
+      );
 
       setQuestions(results);
     } catch (error) {
@@ -254,6 +278,12 @@ const QuizScreen = ({ route, navigation }) => {
             [student.id, answer.question_id, today]
           );
         }
+      }
+
+      
+
+      if (isFreeTier) {
+        showInterstitial();
       }
 
       navigation.replace('Results', {

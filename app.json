@@ -30,12 +30,30 @@
       "expo-asset",
       "expo-secure-store",
       "expo-sqlite",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "newArchEnabled": false,
+            "kotlinVersion": "2.2.20"
+          }
+        }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713"
+        }
+      ]
     ],
     "extra": {
       "eas": {
         "projectId": "41c7fdb9-af05-43fb-b3d0-f0fbe2cf8912"
-      }
+      },
+      "SUPABASE_URL": "https://zvixygkrmdgsruckoxvd.supabase.co",
+      "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp2aXh5Z2tybWRnc3J1Y2tveHZkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1Nzg2OTMsImV4cCI6MjA5OTE1NDY5M30.Tpd7qQBb9GBK_82PZV2i3uo4WZdOX4h-hppBsw8kuPg",
+      "PAYSTACK_PUBLIC_KEY": "pk_live_a683ba8b9d49069ac342c3454ca105977e382d45"
     }
   }
 }

@@ -360,3 +360,22 @@ export const updatePassword = async (newPassword) => {
 
   return true;
 };
+
+// ============================================================
+// UPDATE A SINGLE BOOLEAN FLAG ON THE PROFILE
+// ============================================================
+// Used for one-time-experience flags like has_met_master_ajasa
+// and has_seen_dashboard_tour. Pass the exact column name.
+export const updateProfileFlag = async (userId, flagName, value) => {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ [flagName]: value })
+    .eq('id', userId);
+
+  if (error) {
+    console.log(`Error updating ${flagName}:`, error);
+    throw error;
+  }
+
+  return true;
+};

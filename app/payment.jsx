@@ -8,18 +8,20 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
-  TextInput,
 } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { COLORS } from "../constants/colors";
 import { supabase } from "../lib/supabase";
-import AppTextInput from '../components/AppTextInput';
+import AppTextInput from "../components/AppTextInput";
 import { getDeviceId } from "../hooks/useDeviceId";
 
-const PRICE_DISPLAY = "₦100";
-
 const PaymentScreen = ({ route, navigation }) => {
-  const { student } = route.params;
+  const { student, plan } = route.params || {};
+
+  // Extract dynamic values with fallback defaults
+  const planTitle = plan?.title || "Full Access Plan";
+  const priceDisplay = plan?.price || "₦100";
+  const priceAmount = plan?.rawPrice || 100;
 
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -29,7 +31,7 @@ const PaymentScreen = ({ route, navigation }) => {
     if (!email.trim()) {
       Alert.alert(
         "Email Required",
-        "Please enter your email address to proceed with payment.",
+        "Please enter your email address to proceed with payment."
       );
       return;
     }
@@ -48,15 +50,20 @@ const PaymentScreen = ({ route, navigation }) => {
       const { data, error } = await supabase.functions.invoke(
         "initialize-payment",
         {
-          body: { email: email.trim(), deviceId },
-        },
+          body: {
+            email: email.trim(),
+            deviceId,
+            planId: plan?.id || "full_access",
+            amount: priceAmount,
+          },
+        }
       );
 
       if (error || data?.error) {
         setLoading(false);
         Alert.alert(
           "Error",
-          data?.error || "Could not initialize payment. Please try again.",
+          data?.error || "Could not initialize payment. Please try again."
         );
         return;
       }
@@ -65,7 +72,7 @@ const PaymentScreen = ({ route, navigation }) => {
 
       await WebBrowser.openAuthSessionAsync(
         data.authorization_url,
-        "passonce://",
+        "passonce://"
       );
 
       await verifyPayment(data.reference, deviceId);
@@ -73,7 +80,7 @@ const PaymentScreen = ({ route, navigation }) => {
       setLoading(false);
       Alert.alert(
         "Connection Error",
-        "Could not connect to payment server. Please check your internet connection and try again.",
+        "Could not connect to payment server. Please check your internet connection and try again."
       );
     }
   };
@@ -86,7 +93,7 @@ const PaymentScreen = ({ route, navigation }) => {
         "verify-payment",
         {
           body: { reference, deviceId },
-        },
+        }
       );
 
       if (error) {
@@ -100,7 +107,7 @@ const PaymentScreen = ({ route, navigation }) => {
               text: "Retry",
               onPress: () => verifyPayment(reference, deviceId),
             },
-          ],
+          ]
         );
         return;
       }
@@ -111,13 +118,13 @@ const PaymentScreen = ({ route, navigation }) => {
 
         Alert.alert(
           "🎉 Payment Successful!",
-          "Your device has been permanently unlocked. Thank you for choosing PassOnce CBT!",
+          "Your plan has been successfully activated. Thank you for choosing PassOnce CBT!",
           [
             {
               text: "Continue",
               onPress: () => navigation.replace("Dashboard", { student }),
             },
-          ],
+          ]
         );
       } else {
         setVerifying(false);
@@ -130,7 +137,7 @@ const PaymentScreen = ({ route, navigation }) => {
               text: "Verify Payment",
               onPress: () => verifyPayment(reference, deviceId),
             },
-          ],
+          ]
         );
       }
     } catch (error) {
@@ -141,7 +148,7 @@ const PaymentScreen = ({ route, navigation }) => {
         [
           { text: "Cancel" },
           { text: "Retry", onPress: () => verifyPayment(reference, deviceId) },
-        ],
+        ]
       );
     }
   };
@@ -168,17 +175,19 @@ const PaymentScreen = ({ route, navigation }) => {
           >
             <Text style={styles.backText}>← Back</Text>
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Unlock Full Access</Text>
+          <Text style={styles.headerTitle}>{planTitle}</Text>
           <Text style={styles.headerSubtitle}>
-            One time payment — Permanent access
+            {plan?.description || "Complete payment to unlock full access"}
           </Text>
         </View>
 
         <View style={styles.priceCard}>
-          <Text style={styles.priceAmount}>{PRICE_DISPLAY}</Text>
-          <Text style={styles.priceLabel}>One Time Payment</Text>
+          <Text style={styles.priceAmount}>{priceDisplay}</Text>
+          <Text style={styles.priceLabel}>
+            {plan?.duration || "One Time Payment"}
+          </Text>
           <Text style={styles.priceNote}>
-            Pay once and use forever on this device
+            Instant activation upon successful payment
           </Text>
         </View>
 
@@ -235,7 +244,7 @@ const PaymentScreen = ({ route, navigation }) => {
             <ActivityIndicator color={COLORS.white} />
           ) : (
             <Text style={styles.payButtonText}>
-              Pay {PRICE_DISPLAY} with Paystack
+              Pay {priceDisplay} with Paystack
             </Text>
           )}
         </TouchableOpacity>

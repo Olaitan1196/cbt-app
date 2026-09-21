@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { saveAnswer, completeAttempt } from '../services/competitionAttemptService';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 export default function CompetitionQuizScreen({ route, navigation }) {
   const {
@@ -36,6 +38,9 @@ export default function CompetitionQuizScreen({ route, navigation }) {
   const attemptStartRef = useRef(Date.now());
 
   const currentQuestion = allQuestions[currentIndex];
+
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { show: showInterstitial } = useInterstitialAd();
 
   useEffect(() => {
     setSelectedOption(null);
@@ -141,6 +146,10 @@ export default function CompetitionQuizScreen({ route, navigation }) {
         wrongCount: totalsRef.current.wrong,
         totalTimeMs: totalsRef.current.timeMs,
       });
+
+      if (isFreeTier) {
+        showInterstitial();
+      }
 
       navigation.replace('CompetitionAttemptResults', {
         student,

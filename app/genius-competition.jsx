@@ -18,6 +18,8 @@ import {
   getParticipant,
   registerParticipant,
 } from '../services/competitionService';
+import useIsFreeTier from '../hooks/useIsFreeTier';
+import useInterstitialAd from '../hooks/useInterstitialAd';
 
 // English is compulsory and fixed — students pick 3 more from this list.
 const OPTIONAL_SUBJECTS = SUBJECTS.JAMB.filter((s) => s !== 'English Language');
@@ -49,6 +51,9 @@ export default function GeniusCompetitionScreen({ route, navigation }) {
   const [courseOfStudy, setCourseOfStudy] = useState('');
   const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+
+  const { isFreeTier } = useIsFreeTier(student.id);
+  const { show: showInterstitial } = useInterstitialAd();
 
   useEffect(() => {
     loadCompetitionState();
@@ -188,7 +193,12 @@ const handleRegister = async () => {
 
           <TouchableOpacity
             style={[styles.backButtonFull, { backgroundColor: COLORS.secondary, marginTop: 10 }]}
-            onPress={() => navigation.navigate('GeniusTable', { student })}
+            onPress={() => {
+              if (isFreeTier) {
+                showInterstitial();
+              }
+              navigation.navigate('GeniusTable', { student });
+            }}
           >
             <Text style={styles.backButtonFullText}>View Genius Table</Text>
           </TouchableOpacity>

@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
 import { getCurrentProfileWithDeviceCheck } from "../services/authService";
+import { hasCompletedOnboarding } from "../utils/onboarding";
 import { COLORS } from "../constants/colors";
 
 export default function SplashScreen({ navigation }) {
@@ -20,32 +21,54 @@ export default function SplashScreen({ navigation }) {
 
         if (!profile) {
           // Nobody is logged in. Send them to the Login screen.
-          // (Login screen has a link to Register for brand new students.)
           navigation.replace("Login");
           return;
         }
 
-        // Someone is logged in, and this device is authorized.
-        // Check if they still have access.
-        if (!profile.is_paid) {
+        // Check if they have subscription (new feature)
+        const isSubscribed = profile.subscription_tier && profile.subscription_tier !== 'FREE';
+        
+        // Check trial expiry
+        if (!profile.is_paid && !isSubscribed) {
           const startDate = new Date(profile.trial_start_date);
           const today = new Date();
           const diffDays = Math.floor(
             (today - startDate) / (1000 * 60 * 60 * 24),
           );
-
           if (diffDays > 3) {
             navigation.replace("TrialExpired", { profile });
             return;
           }
         }
 
-        // Logged in, authorized device, and either paid or still inside trial window.
+        // Check if they've met Master Ajasa yet
+        if (!profile.has_met_master_ajasa) {
+          navigation.replace("MasterAjasaWelcome");
+          return;
+        }
+
+        // Check if they completed onboarding
+        // Check if they completed onboarding
+        const completed = await hasCompletedOnboarding(profile.id);
+        console.log("🔍 Onboarding Check:", {
+          userId: profile.id,
+          completed: completed,
+          timestamp: new Date().toISOString(),
+        });
+
+        if (!completed) {
+          // First time user - send to onboarding
+          console.log("✅ Showing onboarding screens");
+          navigation.replace("OnboardingExamSelect");
+          return;
+        }
+
+        console.log("⏭️ Skipping onboarding, going to dashboard");
+
+        // Logged in, authorized device, has access, and completed onboarding
         navigation.replace("Dashboard", { profile });
       } catch (error) {
         console.log("Splash session check error:", error);
-        // If anything goes wrong checking the session, safest place
-        // to send the student is the Login screen.
         navigation.replace("Login");
       }
     };

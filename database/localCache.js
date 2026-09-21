@@ -100,6 +100,15 @@ export const initDatabase = async () => {
     );
   `);
 
+  // Migration: add topic column to sessions if it doesn't already exist
+  // (existing installs created the table before this column existed)
+  try {
+    database.execSync(`ALTER TABLE sessions ADD COLUMN topic TEXT;`);
+    console.log('Migrated: added topic column to sessions');
+  } catch (e) {
+    // Column already exists — safe to ignore
+  }
+
   console.log('Local database ready');
 };
 
