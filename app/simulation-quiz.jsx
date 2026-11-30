@@ -34,6 +34,8 @@ const SimulationQuizScreen = ({ route, navigation }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [switchModal, setSwitchModal] = useState(false);
   const timerRef = useRef(null);
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
 
   const { isFreeTier } = useIsFreeTier(student.id);
   const { show: showInterstitial } = useInterstitialAd();
@@ -140,7 +142,7 @@ const SimulationQuizScreen = ({ route, navigation }) => {
       student,
       subjects,
       allQuestions,
-      answers,
+      answers: answersRef.current,
       timeLeft: timeUp ? 0 : timeLeft,
       timerMinutes,
     });
@@ -191,11 +193,13 @@ const SimulationQuizScreen = ({ route, navigation }) => {
       {/* ── SCROLLABLE CONTENT ── */}
       <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
 
-        <View style={styles.yearTag}>
-          <Text style={styles.yearTagText}>
-            JAMB {currentQuestion?.year}
-          </Text>
-        </View>
+        {currentQuestion?.year > 0 && (
+          <View style={styles.yearTag}>
+            <Text style={styles.yearTagText}>
+              JAMB {currentQuestion?.year}
+            </Text>
+          </View>
+        )}
 
         {/* ── INSTRUCTION (if any) ── */}
         {currentInstruction ? (

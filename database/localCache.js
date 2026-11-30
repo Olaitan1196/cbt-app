@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { fetchQuestionsFromSupabase } from '../services/questionService';
+import { supabase } from '../lib/supabase';
 
 let db = null;
 
@@ -125,6 +126,65 @@ const hasCachedQuestions = async (examBody, subject) => {
   return result.count > 0;
 };
 
+// Checks the server for questions this phone doesn't have yet,
+// and adds only the new ones (keeps Notebook and history intact).
+const syncNewQuestions = async (examBody, subject) => {
+  try {
+    const database = await getDb();
+
+    const { count, error } = await supabase
+      .from('questions')
+      .select('id', { count: 'exact', head: true })
+      .eq('exam_body', examBody)
+      .eq('subject', subject);
+
+    if (error || count === null) return;
+
+    const local = database.getFirstSync(
+      'SELECT COUNT(*) as count FROM questions WHERE exam_body = ? AND subject = ?',
+      [examBody, subject]
+    );
+    if (count <= local.count) return; // nothing new
+
+    const remote = await fetchQuestionsFromSupabase(examBody, subject);
+    const have = new Set(
+      database
+        .getAllSync(
+          'SELECT remote_id FROM questions WHERE exam_body = ? AND subject = ?',
+          [examBody, subject]
+        )
+        .map((r) => r.remote_id)
+    );
+    const fresh = (remote || []).filter((q) => !have.has(q.id));
+    if (fresh.length === 0) return;
+
+    database.execSync('BEGIN TRANSACTION');
+    try {
+      for (const q of fresh) {
+        database.runSync(
+          `INSERT INTO questions
+            (remote_id, exam_body, institution_id, year, subject, topic, question_text,
+             option_a, option_b, option_c, option_d, option_e, correct_option,
+             explanation, instruction, passage, passage_group)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            q.id, q.exam_body, q.institution_id, q.year ?? 0, q.subject, q.topic, q.question_text,
+            q.option_a, q.option_b, q.option_c, q.option_d, q.option_e, q.correct_option,
+            q.explanation, q.instruction, q.passage, q.passage_group,
+          ]
+        );
+      }
+      database.execSync('COMMIT');
+      console.log(`Added ${fresh.length} new questions for ${subject}.`);
+    } catch (e) {
+      database.execSync('ROLLBACK');
+      console.log('Error adding new questions:', e);
+    }
+  } catch (e) {
+    console.log('New-question check skipped:', e);
+  }
+};
+
 /**
  * Downloads questions from Supabase for a given exam + subject and
  * saves them into the phone's local storage. If we already have them
@@ -136,6 +196,7 @@ export const downloadAndCacheQuestions = async (examBody, subject, forceRefresh 
   const alreadyCached = await hasCachedQuestions(examBody, subject);
   if (alreadyCached && !forceRefresh) {
     console.log(`Using cached questions for ${examBody} - ${subject}`);
+    await syncNewQuestions(examBody, subject);
     return;
   }
 
@@ -164,7 +225,7 @@ export const downloadAndCacheQuestions = async (examBody, subject, forceRefresh 
            explanation, instruction, passage, passage_group)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          q.id, q.exam_body, q.institution_id, q.year, q.subject, q.topic, q.question_text,
+          q.id, q.exam_body, q.institution_id, q.year ?? 0, q.subject, q.topic, q.question_text,
           q.option_a, q.option_b, q.option_c, q.option_d, q.option_e, q.correct_option,
           q.explanation, q.instruction, q.passage, q.passage_group,
         ]

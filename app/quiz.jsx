@@ -50,17 +50,14 @@ const QuizScreen = ({ route, navigation }) => {
     return () => clearInterval(timerRef.current);
   }, []);
 
- useEffect(() => {
+  // Start the countdown ONCE, when the questions have loaded.
+  useEffect(() => {
     if (questions.length > 0) {
       startTimer();
       updatePassageAndInstruction(0);
-
-      if (isFreeTier && interstitialLoaded && !hasShownPreQuizAd.current) {
-        hasShownPreQuizAd.current = true;
-        showInterstitial();
-      }
     }
-  }, [questions, isFreeTier, interstitialLoaded, showInterstitial]);
+    return () => clearInterval(timerRef.current);
+  }, [questions]);
 
   // When current question changes, update the passage and instruction
   useEffect(() => {
@@ -99,6 +96,7 @@ const QuizScreen = ({ route, navigation }) => {
   };
 
   const startTimer = () => {
+    clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -111,11 +109,10 @@ const QuizScreen = ({ route, navigation }) => {
     }, 1000);
   };
 
-  const loadQuestions = async () => {
+    const loadQuestions = async () => {
     try {
       const db = await getDb();
       const limit = questionCount || 100;
-      let results = [];
 
       const yearClause =
         yearFrom && yearTo
@@ -126,56 +123,55 @@ const QuizScreen = ({ route, navigation }) => {
         `Quiz: Body=${examBody}, Subject=${subject}, Topics=${topics}, Limit=${limit}`
       );
 
-      // Determine if we have topics or all topics
-      const hasSpecificTopics = topics && topics.length > 0;
+      // Build the query once (topics and institution are optional filters)
+      let sql = `SELECT * FROM questions WHERE exam_body = ? AND subject = ?`;
+      const params = [examBody, subject];
 
-      if (hasSpecificTopics) {
-        // Query for MULTIPLE specific topics
-        const topicPlaceholders = topics.map(() => '?').join(',');
+      if (topics && topics.length > 0) {
+        sql += ` AND topic IN (${topics.map(() => '?').join(',')})`;
+        params.push(...topics);
+      }
+      if (examBody === 'POST_UTME' && institution) {
+        sql += ' AND institution_id = ?';
+        params.push(institution.id);
+      }
+      sql += ` ${yearClause} ORDER BY id ASC`;
 
-        if (examBody === 'POST_UTME' && institution) {
-          results = await db.getAllSync(
-            `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders}) AND institution_id = ?
-             ${yearClause}
-             ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, ...topics, institution.id, limit]
-          );
+      const all = await db.getAllSync(sql, params);
+
+      // Group passage questions together; standalone questions stand alone.
+      const groups = {};
+      const units = [];
+      for (const q of all) {
+        if (q.passage_group) {
+          if (!groups[q.passage_group]) {
+            groups[q.passage_group] = [];
+            units.push(groups[q.passage_group]);
+          }
+          groups[q.passage_group].push(q);
         } else {
-          results = await db.getAllSync(
-            `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ? AND topic IN (${topicPlaceholders})
-             ${yearClause}
-             ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, ...topics, limit]
-          );
-        }
-      } else {
-        // Query for ALL topics (no topic filter)
-        if (examBody === 'POST_UTME' && institution) {
-          results = await db.getAllSync(
-            `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ? AND institution_id = ?
-             ${yearClause}
-             ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, institution.id, limit]
-          );
-        } else {
-          results = await db.getAllSync(
-            `SELECT * FROM questions
-             WHERE exam_body = ? AND subject = ?
-             ${yearClause}
-             ORDER BY year ASC, id ASC LIMIT ?`,
-            [examBody, subject, limit]
-          );
+          units.push([q]);
         }
       }
 
-      console.log(
-        `Successfully fetched ${results ? results.length : 0} questions from DB.`
-      );
+      // Shuffle the units randomly
+      for (let i = units.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [units[i], units[j]] = [units[j], units[i]];
+      }
 
-      setQuestions(results);
+      // Take units until we reach the number of questions requested.
+      // A passage group that would go over the limit is skipped.
+      const picked = [];
+      for (const unit of units) {
+        if (picked.length >= limit) break;
+        if (picked.length + unit.length <= limit) {
+          picked.push(...unit);
+        }
+      }
+
+      console.log(`Successfully picked ${picked.length} random questions.`);
+      setQuestions(picked);
     } catch (error) {
       console.log('Quiz load error:', error);
     } finally {
@@ -281,7 +277,6 @@ const QuizScreen = ({ route, navigation }) => {
       }
 
       
-
       if (isFreeTier) {
         showInterstitial();
       }
@@ -358,11 +353,13 @@ const QuizScreen = ({ route, navigation }) => {
       <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
 
         {/* ── YEAR TAG ── */}
-        <View style={styles.yearTag}>
-          <Text style={styles.yearTagText}>
-            {examBody} {currentQuestion.year}
-          </Text>
-        </View>
+        {currentQuestion.year > 0 && (
+          <View style={styles.yearTag}>
+            <Text style={styles.yearTagText}>
+              {examBody} {currentQuestion.year}
+            </Text>
+          </View>
+        )}
 
         {/* ── INSTRUCTION (if any) ── */}
         {currentInstruction ? (

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { initDatabase } from './database/localCache';
@@ -41,6 +42,16 @@ import StudyScheduleScreen from './app/study/study-schedule';
 import SubscriptionScreen from './app/subscription'; // or wherever your subscription file is saved
 import MasterAjasaWelcomeScreen from './app/master-ajasa-welcome';
 
+// Keeps every screen clear of the Android navigation buttons.
+function AppShell({ children }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: '#ffffff' }}>
+      {children}
+    </View>
+  );
+}
+
 const Stack = createStackNavigator();
 
 export default function App() {
@@ -74,7 +85,9 @@ export default function App() {
   }
 
   return (
+    <SafeAreaProvider>
     <GestureHandlerRootView style={styles.flexOne}>
+      <AppShell>
       <NavigationContainer>
         <Stack.Navigator
           initialRouteName="Splash"
@@ -118,7 +131,9 @@ export default function App() {
           <Stack.Screen name="MasterAjasaWelcome" component={MasterAjasaWelcomeScreen} />
         </Stack.Navigator>
       </NavigationContainer>
+      </AppShell>
     </GestureHandlerRootView>
+    </SafeAreaProvider>
   );
 }
 

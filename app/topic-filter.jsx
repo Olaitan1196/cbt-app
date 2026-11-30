@@ -11,7 +11,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { COLORS } from '../constants/colors';
-import { getDb } from '../database/localCache';
+import { getDb, downloadAndCacheQuestions } from '../database/localCache';
 
 const QUESTION_COUNTS = [10, 20, 30, 50, 100];
 
@@ -45,6 +45,14 @@ const TopicFilterScreen = ({ route, navigation }) => {
 
   const loadTopics = async () => {
     try {
+      // Make sure this subject's questions are on the phone first.
+      // (Skips the download if they are already saved.)
+      try {
+        await downloadAndCacheQuestions(examBody, subject);
+      } catch (downloadError) {
+        console.log('Download error:', downloadError);
+      }
+
       const db = await getDb();
       let results = [];
 
@@ -171,7 +179,7 @@ const TopicFilterScreen = ({ route, navigation }) => {
         }
       }
 
-      return results.map((r) => r.year);
+      return results.map((r) => r.year).filter((y) => y);
     } catch (error) {
       return [];
     }
@@ -283,8 +291,8 @@ const TopicFilterScreen = ({ route, navigation }) => {
       topics: selectedTopics.length > 0 ? selectedTopics : null, // null = all topics
       questionCount: selectedCount,
       timerMinutes: selectedTimer,
-      yearFrom: yearMode === 'range' ? yearFrom : null,
-      yearTo: yearMode === 'range' ? yearTo : null,
+      yearFrom: null,
+      yearTo: null,
     });
   };
 
@@ -476,109 +484,6 @@ const TopicFilterScreen = ({ route, navigation }) => {
                   </TouchableOpacity>
                 ))}
               </View>
-
-              {/* ── YEAR SELECTION ── */}
-              <Text style={styles.sectionLabel}>Year Range</Text>
-              <View style={styles.yearModeRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.yearModeButton,
-                    yearMode === 'all' && styles.yearModeButtonActive,
-                  ]}
-                  onPress={() => setYearMode('all')}
-                >
-                  <Text style={[
-                    styles.yearModeText,
-                    yearMode === 'all' && styles.yearModeTextActive,
-                  ]}>
-                    All Years
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.yearModeButton,
-                    yearMode === 'range' && styles.yearModeButtonActive,
-                  ]}
-                  onPress={() => setYearMode('range')}
-                >
-                  <Text style={[
-                    styles.yearModeText,
-                    yearMode === 'range' && styles.yearModeTextActive,
-                  ]}>
-                    Select Range
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Show year pickers only if range mode is selected */}
-              {yearMode === 'range' && availableYears.length > 0 && (
-                <View style={styles.yearPickerContainer}>
-
-                  {/* FROM year */}
-                  <Text style={styles.yearPickerLabel}>From Year</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.yearScroll}
-                  >
-                    {availableYears.map((year) => (
-                      <TouchableOpacity
-                        key={`from-${year}`}
-                        style={[
-                          styles.yearChip,
-                          yearFrom === year && styles.yearChipActive,
-                        ]}
-                        onPress={() => {
-                          setYearFrom(year);
-                          if (yearTo && year > yearTo) setYearTo(year);
-                        }}
-                      >
-                        <Text style={[
-                          styles.yearChipText,
-                          yearFrom === year && styles.yearChipTextActive,
-                        ]}>
-                          {year}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-
-                  {/* TO year */}
-                  <Text style={styles.yearPickerLabel}>To Year</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.yearScroll}
-                  >
-                    {availableYears
-                      .filter((y) => y >= (yearFrom || 0))
-                      .map((year) => (
-                        <TouchableOpacity
-                          key={`to-${year}`}
-                          style={[
-                            styles.yearChip,
-                            yearTo === year && styles.yearChipActive,
-                          ]}
-                          onPress={() => setYearTo(year)}
-                        >
-                          <Text style={[
-                            styles.yearChipText,
-                            yearTo === year && styles.yearChipTextActive,
-                          ]}>
-                            {year}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                  </ScrollView>
-
-                  {yearFrom && yearTo && (
-                    <Text style={styles.yearRangeSummary}>
-                      Questions from {yearFrom} to {yearTo}
-                    </Text>
-                  )}
-                </View>
-              )}
 
               {/* ── START BUTTON ── */}
               <TouchableOpacity

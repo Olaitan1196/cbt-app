@@ -79,8 +79,8 @@ export default function RegisterScreen({ navigation }) {
 
       Alert.alert(
         "Account Created",
-        "Welcome to PassOnce CBT! Your 3-day free trial has started.",
-        [{ text: "Continue", onPress: () => navigation.replace("MasterAjasaWelcome") }],
+        "Welcome to PassOnce CBT! Your account is ready.",
+        [{ text: "Continue", onPress: () => navigation.replace("Splash") }],
       );
     } catch (error) {
       Alert.alert(

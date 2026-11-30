@@ -9,22 +9,40 @@ import {
   Animated,
   ActivityIndicator,
   Modal,
+  Image,
+  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../constants/colors";
-import { getDb } from "../database/localCache";
-import { getRank } from "../utils/ranks";
 import {
-  getCurrentProfileWithDeviceCheck,
-  updateProfileFlag,
-} from "../services/authService";
+  getDb,
+  getUnseenBroadcast,
+  markBroadcastSeen,
+} from "../database/localCache";
+import { getRank } from "../utils/ranks";
+import { getCurrentProfileWithDeviceCheck } from "../services/authService";
 import { fetchActiveBroadcasts } from "../services/broadcastService";
-import { getUnseenBroadcast, markBroadcastSeen } from "../database/localCache";
-import { getExamBodyById } from "../constants/examBodies";
 import AdBanner from "../components/AdBanner";
-import SubscriptionBadge from "../components/SubscriptionBadge";
-import SpotlightCoachMark from "../components/SpotlightCoachMark";
 import useInterstitialAd from "../hooks/useInterstitialAd";
+import { PAYMENTS_ENABLED } from "../constants/featureFlags";
+
+// JAMB is the only exam in this release.
+const EXAM = { id: "jamb", name: "JAMB" };
+
+// Quick check that the phone is really online (ads and competitions need data).
+const hasInternet = async () => {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch("https://clients3.google.com/generate_204", {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    return res.status === 204 || res.ok;
+  } catch (e) {
+    return false;
+  }
+};
 
 const DashboardScreen = ({ route, navigation }) => {
   const [profile, setProfile] = useState(route.params?.profile || null);
@@ -52,53 +70,18 @@ const DashboardScreen = ({ route, navigation }) => {
   const [activeBroadcast, setActiveBroadcast] = useState(null);
   const [broadcastModalVisible, setBroadcastModalVisible] = useState(false);
 
-  // New state for dynamic data
-  const [selectedExamBody, setSelectedExamBody] = useState(null);
+  const [hasSetup, setHasSetup] = useState(false);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
-  const [examBodyDetails, setExamBodyDetails] = useState(null);
 
-  // ── MASTER AJASA DASHBOARD TOUR ──
-  const scrollViewRef = useRef(null);
-  const headerRef = useRef(null);
-  const statsRowRef = useRef(null);
-  const subjectsSectionRef = useRef(null);
-  const practiceSectionRef = useRef(null);
-  const geniusCardRef = useRef(null);
-  const bottomNavRef = useRef(null);
-  const scrollOffsetRef = useRef(0);
-
-  const [showTour, setShowTour] = useState(false);
-
-  const { isLoaded: interstitialLoaded, show: showInterstitial } = useInterstitialAd();
   const { show: showNavInterstitial } = useInterstitialAd();
-  const hasShownDashboardAd = useRef(false);
+
+  // Anyone not on a paid tier sees ads (a missing tier counts as free).
+  const isFree =
+    !profile?.subscription_tier || profile.subscription_tier === "FREE";
 
   useEffect(() => {
     verifyAccessThenLoad();
   }, []);
-
-  useEffect(() => {
-    if (
-      !loading &&
-      !checkingAccess &&
-      profile?.subscription_tier === "FREE" &&
-      interstitialLoaded &&
-      !hasShownDashboardAd.current
-    ) {
-      hasShownDashboardAd.current = true;
-      showInterstitial();
-    }
-  }, [loading, checkingAccess, profile, interstitialLoaded, showInterstitial]);
-
-  useEffect(() => {
-    if (!loading && !checkingAccess && selectedExamBody && profile) {
-      if (!profile.has_seen_dashboard_tour) {
-        // Small delay so the real dashboard has finished rendering/laying out
-        const timer = setTimeout(() => setShowTour(true), 600);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [loading, checkingAccess, selectedExamBody, profile]);
 
   const verifyAccessThenLoad = async () => {
     try {
@@ -109,7 +92,6 @@ const DashboardScreen = ({ route, navigation }) => {
         navigation.replace("Login", { kickedOut: true });
         return;
       }
-
       if (!freshProfile) {
         navigation.replace("Login");
         return;
@@ -117,13 +99,11 @@ const DashboardScreen = ({ route, navigation }) => {
 
       setProfile(freshProfile);
 
-      if (!freshProfile.is_paid) {
+      if (PAYMENTS_ENABLED && !freshProfile.is_paid) {
         const startDate = new Date(freshProfile.trial_start_date);
-        const today = new Date();
         const diffDays = Math.floor(
-          (today - startDate) / (1000 * 60 * 60 * 24),
+          (new Date() - startDate) / (1000 * 60 * 60 * 24),
         );
-
         if (diffDays > 3) {
           navigation.replace("TrialExpired", { profile: freshProfile });
           return;
@@ -132,8 +112,11 @@ const DashboardScreen = ({ route, navigation }) => {
 
       setCheckingAccess(false);
 
-      // Load user's selections
-      await loadUserSelections(freshProfile);
+      const subjects = freshProfile.selected_subjects || [];
+      setHasSetup(!!freshProfile.selected_exam_body);
+      setSelectedSubjects(subjects);
+      setLoading(false);
+
       loadStudentStats(freshProfile);
       checkForBroadcasts();
     } catch (error) {
@@ -142,31 +125,10 @@ const DashboardScreen = ({ route, navigation }) => {
     }
   };
 
-  const loadUserSelections = async (activeProfile) => {
-    try {
-      const examBodyId = activeProfile.selected_exam_body;
-      const subjects = activeProfile.selected_subjects || [];
-
-      if (examBodyId) {
-        setSelectedExamBody(examBodyId);
-        setSelectedSubjects(subjects);
-
-        // Fetch exam body details
-        const examDetails = getExamBodyById(examBodyId);
-        setExamBodyDetails(examDetails);
-      }
-    } catch (error) {
-      console.log("Error loading user selections:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const checkForBroadcasts = async () => {
     try {
       const active = await fetchActiveBroadcasts();
       const unseen = await getUnseenBroadcast(active);
-
       if (unseen) {
         setActiveBroadcast(unseen);
         setBroadcastModalVisible(true);
@@ -189,7 +151,6 @@ const DashboardScreen = ({ route, navigation }) => {
       const db = await getDb();
       const examBodyId = activeProfile.selected_exam_body;
 
-      // Build WHERE clause to filter by exam body and subjects
       let whereClause = "student_id = ?";
       let params = [activeProfile.id];
 
@@ -202,7 +163,6 @@ const DashboardScreen = ({ route, navigation }) => {
         params = [activeProfile.id, examBodyId];
       }
 
-      // Get recent sessions (filtered)
       const sessions = db.getAllSync(
         `SELECT * FROM sessions
          WHERE ${whereClause}
@@ -212,19 +172,16 @@ const DashboardScreen = ({ route, navigation }) => {
       );
       setRecentSessions(sessions);
 
-      // Get total attempted (filtered)
       const totalResult = db.getFirstSync(
         `SELECT COUNT(*) as total FROM sessions WHERE ${whereClause}`,
         params,
       );
       setTotalAttempted(totalResult?.total || 0);
 
-      // Get average score (filtered)
       const avgResult = db.getFirstSync(
         `SELECT AVG(score_percentage) as avg FROM sessions WHERE ${whereClause}`,
         params,
       );
-
       const avg = Math.round(avgResult?.avg || 0);
       setAverageScore(avg);
 
@@ -232,8 +189,7 @@ const DashboardScreen = ({ route, navigation }) => {
       setCurrentRank(rank);
 
       if (rank.message) {
-        const message = rank.message(activeProfile.full_name);
-        setWelcomeMessage(message);
+        setWelcomeMessage(rank.message(activeProfile.full_name));
         setShowWelcome(true);
         showWelcomeAnimation();
       }
@@ -255,13 +211,7 @@ const DashboardScreen = ({ route, navigation }) => {
         duration: 500,
         useNativeDriver: true,
       }),
-    ]).start(() => {
-      setShowWelcome(false);
-    });
-  };
-
-  const handleChangeExamBody = () => {
-    navigation.navigate("OnboardingExamSelect");
+    ]).start(() => setShowWelcome(false));
   };
 
   const getGreeting = () => {
@@ -271,114 +221,62 @@ const DashboardScreen = ({ route, navigation }) => {
     return "Good Evening";
   };
 
-  // Navigate to topic filter for a specific subject
-  const handleSubjectClick = (subject) => {
+  const goToSubjectSetup = () =>
+    navigation.navigate("OnboardingSubjectSelect", { selectedExam: EXAM });
+
+  // Full-screen ad only at a natural break (when moving to another screen).
+  const goWithAd = (go) => {
+    if (isFree) {
+      const adShown = showNavInterstitial(go);
+      if (!adShown) go();
+    } else {
+      go();
+    }
+  };
+
+  // Block the action when the phone is offline.
+  const requireInternet = async (go) => {
+    const online = await hasInternet();
+    if (!online) {
+      Alert.alert(
+        "No Internet",
+        "Please connect to the internet to continue.",
+      );
+      return;
+    }
+    go();
+  };
+
+  const openTopicFilter = (subject) =>
     navigation.navigate("TopicFilter", {
       student,
-      examBody: selectedExamBody.toUpperCase(), // UPPERCASE to match database
+      examBody: EXAM.name.toUpperCase(),
       subject,
       institution: null,
     });
-  };
 
-  // Handle practice button based on exam body
+  const handleSubjectClick = (subject) =>
+    requireInternet(() => openTopicFilter(subject));
+
   const handlePracticePress = () => {
     if (selectedSubjects.length === 0) {
-      alert("Please select at least one subject first");
+      Alert.alert("Select Subjects", "Please select at least one subject first.");
       return;
     }
-    // Navigate to topic filter with first subject selected (function already uppercases examBody)
-    handleSubjectClick(selectedSubjects[0]);
+    requireInternet(() => goWithAd(() => openTopicFilter(selectedSubjects[0])));
   };
 
-  // Handle simulation button (JAMB only)
-  const handleSimulationPress = () => {
-    navigation.navigate("JambSimulation", { student });
-  };
-
-  // ── MASTER AJASA TOUR: STEP DEFINITIONS ──
-  const getTourSteps = () => {
-    const steps = [
-      {
-        ref: headerRef,
-        title: "Your Profile & Subscription",
-        message:
-          "This na your greeting and subscription badge. Tap the badge any time to see your tier or upgrade — no dulling yourself.",
-      },
-      {
-        ref: statsRowRef,
-        title: "Your Stats",
-        message:
-          "This row dey show how many tests you don take, your average score, and your current rank. Watch am grow as you practice.",
-      },
-      {
-        ref: subjectsSectionRef,
-        title: "Your Subjects",
-        message:
-          "These na the subjects you selected. Tap any one to jump straight into practice, or change your exam body from here.",
-      },
-    ];
-
-    if (selectedExamBody !== "post_utme") {
-      steps.push({
-        ref: practiceSectionRef,
-        title:
-          selectedExamBody === "jamb"
-            ? "Practice & Simulation"
-            : "Practice Questions",
-        message:
-          selectedExamBody === "jamb"
-            ? "Two doors here: Practice past questions by topic, or take the full JAMB Simulation — 180 questions, 90 minutes, real exam pressure."
-            : "Tap here to practice past questions filtered by topic. Sharpen yourself small small.",
-      });
-    }
-
-    steps.push(
-      {
-        ref: geniusCardRef,
-        title: "Genius Competition",
-        message:
-          "This one na for the brave students. Compete with other students nationwide, climb the tiers, and prove say you be genius for real.",
-      },
-      {
-        ref: bottomNavRef,
-        title: "Quick Navigation",
-        message:
-          "Down here you go find me (Meet Ajasa), your Performance history, your Notebook of saved questions, and Settings. Everything you need, one tap away.\n\nNow go — I go dey wait for you for the study classroom!",
-      },
+  const handleSimulationPress = () =>
+    requireInternet(() =>
+      goWithAd(() => navigation.navigate("JambSimulation", { student })),
     );
 
-    return steps;
-  };
-
-  const handleTourFinish = async () => {
-    setShowTour(false);
-    try {
-      await updateProfileFlag(profile.id, "has_seen_dashboard_tour", true);
-    } catch (error) {
-      console.log("Error saving tour completion:", error);
-    }
-    navigation.navigate("StudyHome", { student });
-  };
-
-  const handleTourSkip = async () => {
-    setShowTour(false);
-    try {
-      await updateProfileFlag(profile.id, "has_seen_dashboard_tour", true);
-    } catch (error) {
-      console.log("Error saving tour skip:", error);
-    }
-  };
-
-  if (checkingAccess) {
-    return (
-      <SafeAreaView style={[styles.safeArea, styles.centerLoading]}>
-        <ActivityIndicator size="large" color={COLORS.white} />
-      </SafeAreaView>
+  const handleGeniusPress = () =>
+    requireInternet(() =>
+      goWithAd(() => navigation.navigate("GeniusCompetition", { student })),
     );
-  }
 
-  if (loading) {
+  if (checkingAccess || loading) {
     return (
       <SafeAreaView style={[styles.safeArea, styles.centerLoading]}>
         <ActivityIndicator size="large" color={COLORS.white} />
@@ -387,51 +285,69 @@ const DashboardScreen = ({ route, navigation }) => {
     );
   }
 
-  // Show onboarding prompt if user hasn't selected exam body
-  if (!selectedExamBody) {
+  const Header = () => (
+    <View style={styles.header}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.greeting}>{getGreeting()},</Text>
+        <Text style={styles.studentName} numberOfLines={1}>
+          {student?.name} 👋
+        </Text>
+        <Text style={styles.selectedExam}>🎓 {EXAM.name} Student</Text>
+      </View>
+      <View style={styles.logoBadge}>
+        <Image
+          source={require("../assets/icon.png")}
+          style={styles.logoImage}
+          resizeMode="contain"
+        />
+      </View>
+    </View>
+  );
+
+  const BottomNav = () => (
+    <View style={styles.bottomNav}>
+      <TouchableOpacity
+        style={styles.navButton}
+        onPress={() => navigation.navigate("Performance", { student })}
+      >
+        <Text style={styles.navIcon}>📊</Text>
+        <Text style={styles.navLabel}>Performance</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.navButton}
+        onPress={() => navigation.navigate("Notebook", { student })}
+      >
+        <Text style={styles.navIcon}>📓</Text>
+        <Text style={styles.navLabel}>Notebook</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.navButton}
+        onPress={() => navigation.navigate("Settings", { student })}
+      >
+        <Text style={styles.navIcon}>⚙️</Text>
+        <Text style={styles.navLabel}>Settings</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  // First-time students who have not picked subjects yet
+  if (!hasSetup) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView
-          style={styles.container}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.header}>
-            <Text style={styles.greeting}>{getGreeting()},</Text>
-            <Text style={styles.studentName}>{student?.name} 👋</Text>
-          </View>
-
-          <View style={styles.onboardingPromptCard}>
-            <Text style={styles.onboardingIcon}>📚</Text>
-            <Text style={styles.onboardingTitle}>Complete Your Setup</Text>
-            <Text style={styles.onboardingText}>
-              Choose your exam body and subjects to get personalized practice
-              questions and track your progress.
+        <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+          <Header />
+          <View style={styles.setupCard}>
+            <Text style={styles.setupIcon}>📚</Text>
+            <Text style={styles.setupTitle}>Complete Your Setup</Text>
+            <Text style={styles.setupText}>
+              Choose your subjects to get personalized practice questions and
+              track your progress.
             </Text>
-            <TouchableOpacity
-              style={styles.onboardingButton}
-              onPress={handleChangeExamBody}
-            >
-              <Text style={styles.onboardingButtonText}>Get Started</Text>
+            <TouchableOpacity style={styles.setupButton} onPress={goToSubjectSetup}>
+              <Text style={styles.setupButtonText}>Get Started</Text>
             </TouchableOpacity>
           </View>
-
-          <View style={styles.bottomNav}>
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => navigation.navigate("Performance", { student })}
-            >
-              <Text style={styles.navIcon}>📊</Text>
-              <Text style={styles.navLabel}>Performance</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => navigation.navigate("Settings", { student })}
-            >
-              <Text style={styles.navIcon}>⚙️</Text>
-              <Text style={styles.navLabel}>Settings</Text>
-            </TouchableOpacity>
-          </View>
+          <BottomNav />
         </ScrollView>
       </SafeAreaView>
     );
@@ -455,38 +371,11 @@ const DashboardScreen = ({ route, navigation }) => {
           </Animated.View>
         )}
 
-        <ScrollView
-          ref={scrollViewRef}
-          style={styles.container}
-          showsVerticalScrollIndicator={false}
-          onScroll={(e) => {
-            scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
-          }}
-          scrollEventThrottle={16}
-        >
-          {/* ── HEADER WITH EXAM BODY ── */}
-          <View style={styles.header} ref={headerRef}>
-            <View>
-              <Text style={styles.greeting}>{getGreeting()},</Text>
-              <Text style={styles.studentName}>{student?.name} 👋</Text>
-              <Text style={styles.selectedExam}>
-                {examBodyDetails?.icon} {examBodyDetails?.name} Student
-              </Text>
-            </View>
+        <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+          <Header />
 
-            <TouchableOpacity
-              onPress={() => navigation.navigate("Subscription")}
-              activeOpacity={0.8}
-            >
-              <SubscriptionBadge
-                tier={profile?.subscription_tier || "FREE"}
-                style={styles.headerBadge}
-              />
-            </TouchableOpacity>
-          </View>
-
-          {/* ── STATS ROW ── */}
-          <View style={styles.statsRow} ref={statsRowRef}>
+          {/* STATS (overlap the header edge) */}
+          <View style={styles.statsRow}>
             <View style={styles.statCard}>
               <Text style={styles.statNumber}>{totalAttempted}</Text>
               <Text style={styles.statLabel}>Tests Taken</Text>
@@ -496,27 +385,62 @@ const DashboardScreen = ({ route, navigation }) => {
               <Text style={styles.statLabel}>Average</Text>
             </View>
             <View style={styles.statCard}>
-              <Text style={styles.statNumber}>
+              <Text style={styles.statNumber} numberOfLines={1}>
                 {currentRank?.name || "Novice"}
               </Text>
               <Text style={styles.statLabel}>Rank</Text>
             </View>
           </View>
 
-          {/* ── AD BANNER (only for FREE tier) ── */}
-          {profile?.subscription_tier === "FREE" && (
-            <AdBanner style={styles.adBanner} />
-          )}
+          {isFree && <AdBanner style={styles.adBanner} />}
 
-          {/* ── YOUR SUBJECTS SECTION ── */}
-          <View style={styles.subjectsSection} ref={subjectsSectionRef}>
-            <View style={styles.subjectsSectionHeader}>
-              <Text style={styles.sectionTitle}>Your Subjects</Text>
-              <TouchableOpacity onPress={handleChangeExamBody}>
+          {/* PRACTICE */}
+          <TouchableOpacity style={styles.practiceCard} onPress={handlePracticePress}>
+            <Text style={styles.cardIcon}>📝</Text>
+            <View style={styles.cardTextGroup}>
+              <Text style={styles.practiceTitle}>Practice by Topic</Text>
+              <Text style={styles.practiceSubtitle}>
+                Past JAMB questions, filtered by topic
+              </Text>
+            </View>
+            <Text style={styles.practiceArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* SIMULATION */}
+          <TouchableOpacity style={styles.simulationCard} onPress={handleSimulationPress}>
+            <Text style={styles.cardIcon}>🎯</Text>
+            <View style={styles.cardTextGroup}>
+              <Text style={styles.simulationTitle}>JAMB Simulation</Text>
+              <Text style={styles.simulationSubtitle}>
+                Full exam: 180 questions, 90 minutes
+              </Text>
+            </View>
+            <Text style={styles.simulationArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* GENIUS COMPETITION (featured) */}
+          <TouchableOpacity style={styles.geniusCard} onPress={handleGeniusPress}>
+            <Text style={styles.geniusIcon}>🏆</Text>
+            <View style={styles.cardTextGroup}>
+              <View style={styles.featuredPill}>
+                <Text style={styles.featuredPillText}>FEATURED</Text>
+              </View>
+              <Text style={styles.geniusTitle}>Genius Competition</Text>
+              <Text style={styles.geniusSubtitle}>
+                Compete with students nationwide and climb the tiers.
+              </Text>
+            </View>
+            <Text style={styles.geniusArrow}>›</Text>
+          </TouchableOpacity>
+
+          {/* SUBJECTS */}
+          <View style={styles.subjectsSection}>
+            <View style={styles.subjectsHeader}>
+              <Text style={styles.sectionTitleInline}>Your Subjects</Text>
+              <TouchableOpacity onPress={goToSubjectSetup}>
                 <Ionicons name="pencil" size={18} color={COLORS.secondary} />
               </TouchableOpacity>
             </View>
-
             <View style={styles.subjectsGrid}>
               {selectedSubjects.length > 0 ? (
                 selectedSubjects.map((subject, idx) => (
@@ -530,156 +454,16 @@ const DashboardScreen = ({ route, navigation }) => {
                   </TouchableOpacity>
                 ))
               ) : (
-                <Text style={styles.noSubjectsText}>
-                  No subjects selected yet
-                </Text>
+                <Text style={styles.noSubjectsText}>No subjects selected yet</Text>
               )}
             </View>
-
-            <TouchableOpacity
-              style={styles.changeButton}
-              onPress={handleChangeExamBody}
-            >
-              <Text style={styles.changeButtonText}>Change Exam Body</Text>
+            <TouchableOpacity style={styles.editSubjectsButton} onPress={goToSubjectSetup}>
+              <Text style={styles.editSubjectsText}>Edit Subjects</Text>
             </TouchableOpacity>
           </View>
 
-          {/* ── DYNAMIC PRACTICE BUTTONS BASED ON EXAM BODY ── */}
-          <View ref={practiceSectionRef}>
-            {selectedExamBody === "jamb" && (
-              <>
-                {/* JAMB: Practice Button */}
-                <TouchableOpacity
-                  style={styles.practiceCard}
-                  onPress={handlePracticePress}
-                >
-                  <Text style={styles.practiceIcon}>📝</Text>
-                  <View style={styles.practiceTextGroup}>
-                    <Text style={styles.practiceTitle}>
-                      Practice Past JAMB Questions
-                    </Text>
-                    <Text style={styles.practiceSubtitle}>
-                      Filter by topic and test yourself
-                    </Text>
-                  </View>
-                  <Text style={styles.practiceArrow}>›</Text>
-                </TouchableOpacity>
-
-                {/* JAMB: Simulation Button */}
-                <TouchableOpacity
-                  style={styles.simulationCard}
-                  onPress={handleSimulationPress}
-                >
-                  <Text style={styles.simulationIcon}>🎯</Text>
-                  <View style={styles.practiceTextGroup}>
-                    <Text style={styles.simulationTitle}>
-                      JAMB Simulation Examination
-                    </Text>
-                    <Text style={styles.simulationSubtitle}>
-                      Full exam experience - 180 questions - 90 mins
-                    </Text>
-                  </View>
-                  <Text style={styles.practiceArrow}>›</Text>
-                </TouchableOpacity>
-              </>
-            )}
-
-            {selectedExamBody === "waec" && (
-              <TouchableOpacity
-                style={styles.practiceCard}
-                onPress={handlePracticePress}
-              >
-                <Text style={styles.practiceIcon}>📚</Text>
-                <View style={styles.practiceTextGroup}>
-                  <Text style={styles.practiceTitle}>
-                    Practice Past WAEC Questions
-                  </Text>
-                  <Text style={styles.practiceSubtitle}>
-                    Filter by topic and test yourself
-                  </Text>
-                </View>
-                <Text style={styles.practiceArrow}>›</Text>
-              </TouchableOpacity>
-            )}
-
-            {selectedExamBody === "neco" && (
-              <TouchableOpacity
-                style={styles.practiceCard}
-                onPress={handlePracticePress}
-              >
-                <Text style={styles.practiceIcon}>📖</Text>
-                <View style={styles.practiceTextGroup}>
-                  <Text style={styles.practiceTitle}>
-                    Practice Past NECO Questions
-                  </Text>
-                  <Text style={styles.practiceSubtitle}>
-                    Filter by topic and test yourself
-                  </Text>
-                </View>
-                <Text style={styles.practiceArrow}>›</Text>
-              </TouchableOpacity>
-            )}
-
-            {selectedExamBody === "nabteb" && (
-              <TouchableOpacity
-                style={styles.practiceCard}
-                onPress={handlePracticePress}
-              >
-                <Text style={styles.practiceIcon}>🔧</Text>
-                <View style={styles.practiceTextGroup}>
-                  <Text style={styles.practiceTitle}>
-                    Practice Past NABTEB Questions
-                  </Text>
-                  <Text style={styles.practiceSubtitle}>
-                    Filter by topic and test yourself
-                  </Text>
-                </View>
-                <Text style={styles.practiceArrow}>›</Text>
-              </TouchableOpacity>
-            )}
-
-            {selectedExamBody === "post_utme" && (
-              <View style={styles.comingSoonCard}>
-                <Text style={styles.comingSoonIcon}>🚀</Text>
-                <Text style={styles.comingSoonTitle}>Coming Soon</Text>
-                <Text style={styles.comingSoonText}>
-                  Post-UTME practice is being prepared for you. Check back soon!
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* ── GENIUS COMPETITION CARD (ALWAYS VISIBLE) ── */}
-          <View ref={geniusCardRef}>
-           <TouchableOpacity
-              style={styles.geniusCompetitionCard}
-              onPress={() => {
-                const goToGeniusCompetition = () =>
-                  navigation.navigate("GeniusCompetition", { student });
-                if (profile?.subscription_tier === "FREE") {
-                  const adShown = showNavInterstitial(goToGeniusCompetition);
-                  if (!adShown) goToGeniusCompetition();
-                } else {
-                  goToGeniusCompetition();
-                }
-              }}
-            >
-              <Text style={styles.geniusCompetitionIcon}>🏆</Text>
-              <View style={styles.geniusCompetitionTextGroup}>
-                <Text style={styles.geniusCompetitionTitle}>
-                  Genius Competition
-                </Text>
-                <Text style={styles.geniusCompetitionSubtitle}>
-                  Compete with students nationwide.
-                </Text>
-              </View>
-              <Text style={styles.geniusCompetitionArrow}>›</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* ── RECENT ACTIVITY ── */}
+          {/* RECENT ACTIVITY */}
           <Text style={styles.sectionTitle}>Recent Activity</Text>
-
           {recentSessions.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyIcon}>📝</Text>
@@ -693,7 +477,7 @@ const DashboardScreen = ({ route, navigation }) => {
               <View key={session.id} style={styles.sessionCard}>
                 <View>
                   <Text style={styles.sessionSubject}>{session.subject}</Text>
-                  <Text style={styles.sessionExam}>
+                  <Text style={styles.sessionDate}>
                     {session.date_taken?.slice(0, 10)}
                   </Text>
                 </View>
@@ -706,53 +490,14 @@ const DashboardScreen = ({ route, navigation }) => {
             ))
           )}
 
-          {/* ── BOTTOM NAVIGATION ── */}
-          <View style={styles.bottomNav} ref={bottomNavRef}>
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => {
-                const goToStudyHome = () => navigation.navigate("StudyHome", { student });
-                if (profile?.subscription_tier === "FREE") {
-                  const adShown = showNavInterstitial(goToStudyHome);
-                  if (!adShown) goToStudyHome();
-                } else {
-                  goToStudyHome();
-                }
-              }}
-            >
-              <Text style={styles.navIcon}>🎓</Text>
-              <Text style={styles.navLabel}>Meet Ajasa</Text>
-            </TouchableOpacity>
+          <BottomNav />
 
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => navigation.navigate("Performance", { student })}
-            >
-              <Text style={styles.navIcon}>📊</Text>
-              <Text style={styles.navLabel}>Performance</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => navigation.navigate("Notebook", { student })}
-            >
-              <Text style={styles.navIcon}>📓</Text>
-              <Text style={styles.navLabel}>Notebook</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navButton}
-              onPress={() => navigation.navigate("Settings", { student })}
-            >
-              <Text style={styles.navIcon}>⚙️</Text>
-              <Text style={styles.navLabel}>Settings</Text>
-            </TouchableOpacity>
-          </View>
+          {isFree && <AdBanner style={styles.adBannerBottom} />}
 
           <View style={{ height: 40 }} />
         </ScrollView>
 
-        {/* ── BROADCAST MODAL ── */}
+        {/* BROADCAST MODAL */}
         <Modal
           visible={broadcastModalVisible}
           transparent={true}
@@ -762,13 +507,8 @@ const DashboardScreen = ({ route, navigation }) => {
           <View style={styles.broadcastOverlay}>
             <View style={styles.broadcastBox}>
               <Text style={styles.broadcastIcon}>📢</Text>
-              <Text style={styles.broadcastTitle}>
-                {activeBroadcast?.title}
-              </Text>
-              <Text style={styles.broadcastBody}>
-                {activeBroadcast?.body}
-              </Text>
-
+              <Text style={styles.broadcastTitle}>{activeBroadcast?.title}</Text>
+              <Text style={styles.broadcastBody}>{activeBroadcast?.body}</Text>
               <TouchableOpacity
                 style={styles.broadcastButton}
                 onPress={handleDismissBroadcast}
@@ -779,16 +519,6 @@ const DashboardScreen = ({ route, navigation }) => {
           </View>
         </Modal>
       </SafeAreaView>
-
-      {/* ── MASTER AJASA DASHBOARD TOUR ── */}
-      <SpotlightCoachMark
-        visible={showTour}
-        steps={getTourSteps()}
-        scrollViewRef={scrollViewRef}
-        scrollOffsetRef={scrollOffsetRef}
-        onFinish={handleTourFinish}
-        onSkip={handleTourSkip}
-      />
     </>
   );
 };
@@ -796,23 +526,11 @@ const DashboardScreen = ({ route, navigation }) => {
 export default DashboardScreen;
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.primary,
-  },
-  centerLoading: {
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: COLORS.white,
-  },
+  safeArea: { flex: 1, backgroundColor: COLORS.primary },
+  centerLoading: { justifyContent: "center", alignItems: "center" },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  loadingText: { marginTop: 12, fontSize: 14, color: COLORS.white },
+
   welcomeBanner: {
     position: "absolute",
     top: 0,
@@ -821,7 +539,6 @@ const styles = StyleSheet.create({
     zIndex: 999,
     padding: 20,
     paddingTop: 50,
-    paddingBottom: 20,
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
@@ -834,21 +551,18 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
+
   header: {
     backgroundColor: COLORS.primary,
-    padding: 24,
-    paddingTop: 40,
+    paddingHorizontal: 22,
+    paddingTop: 36,
+    paddingBottom: 56,
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
   },
-  headerBadge: {
-    marginTop: 4,
-  },
-  greeting: {
-    fontSize: 14,
-    color: COLORS.textLight,
-  },
+  greeting: { fontSize: 14, color: "rgba(255,255,255,0.7)" },
   studentName: {
     fontSize: 24,
     fontWeight: "bold",
@@ -857,69 +571,131 @@ const styles = StyleSheet.create({
   },
   selectedExam: {
     fontSize: 12,
-    color: COLORS.secondary,
+    color: "#7FD487",
     marginTop: 4,
-    fontWeight: "600",
+    fontWeight: "700",
   },
+  logoBadge: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    justifyContent: "center",
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  logoImage: { width: 52, height: 52 },
+
   statsRow: {
     flexDirection: "row",
-    padding: 16,
     gap: 10,
-    backgroundColor: COLORS.primary,
-    paddingBottom: 24,
+    marginHorizontal: 16,
+    marginTop: -34,
   },
   statCard: {
     flex: 1,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    borderRadius: 12,
-    padding: 12,
+    backgroundColor: COLORS.white,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
     alignItems: "center",
+    elevation: 3,
   },
-  statNumber: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: COLORS.white,
-  },
-  statLabel: {
-    fontSize: 10,
-    color: COLORS.textLight,
-    marginTop: 4,
-    textAlign: "center",
-  },
-  adBanner: {
+  statNumber: { fontSize: 19, fontWeight: "bold", color: COLORS.primary },
+  statLabel: { fontSize: 10, color: COLORS.textLight, marginTop: 4 },
+
+  adBanner: { marginHorizontal: 16, marginTop: 16 },
+  adBannerBottom: { marginHorizontal: 16, marginTop: 20 },
+
+  cardIcon: { fontSize: 28, marginRight: 14 },
+  cardTextGroup: { flex: 1 },
+
+  practiceCard: {
+    backgroundColor: COLORS.secondary,
     marginHorizontal: 16,
-    marginTop: 16,
+    marginTop: 18,
+    borderRadius: 18,
+    padding: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    elevation: 3,
   },
+  practiceTitle: { fontSize: 16, fontWeight: "bold", color: COLORS.white },
+  practiceSubtitle: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.85)",
+    marginTop: 3,
+  },
+  practiceArrow: { fontSize: 26, color: "rgba(255,255,255,0.8)" },
+
+  simulationCard: {
+    backgroundColor: COLORS.white,
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 18,
+    padding: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 2,
+    borderColor: COLORS.secondary,
+    elevation: 2,
+  },
+  simulationTitle: { fontSize: 16, fontWeight: "bold", color: COLORS.primary },
+  simulationSubtitle: { fontSize: 12, color: COLORS.textLight, marginTop: 3 },
+  simulationArrow: { fontSize: 26, color: COLORS.secondary },
+
+  geniusCard: {
+    backgroundColor: COLORS.primary,
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 18,
+    padding: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    elevation: 4,
+  },
+  geniusIcon: { fontSize: 36, marginRight: 14 },
+  featuredPill: {
+    alignSelf: "flex-start",
+    backgroundColor: COLORS.secondary,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 6,
+  },
+  featuredPillText: {
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: "bold",
+    letterSpacing: 1,
+  },
+  geniusTitle: { fontSize: 18, fontWeight: "bold", color: COLORS.white },
+  geniusSubtitle: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.75)",
+    marginTop: 3,
+    lineHeight: 17,
+  },
+  geniusArrow: { fontSize: 28, color: "rgba(255,255,255,0.7)" },
+
   subjectsSection: {
     backgroundColor: COLORS.white,
     marginHorizontal: 16,
-    marginTop: 20,
-    marginBottom: 20,
-    borderRadius: 12,
+    marginTop: 18,
+    borderRadius: 16,
     padding: 16,
+    elevation: 1,
   },
-  subjectsSectionHeader: {
+  subjectsHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 12,
   },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "bold",
-    color: COLORS.textDark,
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 4,
-  },
-  subjectsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 12,
-  },
+  sectionTitleInline: { fontSize: 16, fontWeight: "bold", color: COLORS.textDark },
+  subjectsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   subjectBadge: {
-    backgroundColor: "#e3f2fd",
+    backgroundColor: COLORS.secondaryLight,
     borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -927,163 +703,36 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
-  subjectBadgeText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.primary,
-  },
-  subjectBadgeArrow: {
-    fontSize: 14,
-    color: COLORS.primary,
-    fontWeight: "bold",
-  },
-  noSubjectsText: {
-    fontSize: 13,
-    color: COLORS.textLight,
-    fontStyle: "italic",
-  },
-  changeButton: {
-    backgroundColor: COLORS.secondary,
-    borderRadius: 8,
+  subjectBadgeText: { fontSize: 12, fontWeight: "600", color: COLORS.primary },
+  subjectBadgeArrow: { fontSize: 14, color: COLORS.secondary, fontWeight: "bold" },
+  noSubjectsText: { fontSize: 13, color: COLORS.textLight, fontStyle: "italic" },
+  editSubjectsButton: {
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    borderRadius: 10,
     paddingVertical: 10,
     alignItems: "center",
-    marginTop: 12,
+    marginTop: 14,
   },
-  changeButtonText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  practiceCard: {
-    backgroundColor: COLORS.primary,
-    marginHorizontal: 16,
-    marginVertical: 10,
-    borderRadius: 16,
-    padding: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    elevation: 3,
-  },
-  practiceIcon: {
-    fontSize: 28,
-    marginRight: 14,
-  },
-  practiceTextGroup: {
-    flex: 1,
-  },
-  practiceTitle: {
-    fontSize: 15,
+  editSubjectsText: { color: COLORS.primary, fontSize: 13, fontWeight: "700" },
+
+  sectionTitle: {
+    fontSize: 17,
     fontWeight: "bold",
-    color: COLORS.white,
-  },
-  practiceSubtitle: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.7)",
-    marginTop: 3,
-  },
-  practiceArrow: {
-    fontSize: 24,
-    color: "rgba(255,255,255,0.6)",
-  },
-  simulationCard: {
-    backgroundColor: COLORS.secondary,
-    marginHorizontal: 16,
-    marginVertical: 10,
-    borderRadius: 16,
-    padding: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    elevation: 3,
-  },
-  simulationIcon: {
-    fontSize: 28,
-    marginRight: 14,
-  },
-  simulationTitle: {
-    fontSize: 15,
-    fontWeight: "bold",
-    color: COLORS.white,
-  },
-  simulationSubtitle: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.7)",
-    marginTop: 3,
-  },
-  comingSoonCard: {
-    backgroundColor: COLORS.white,
-    marginHorizontal: 16,
-    marginVertical: 20,
-    borderRadius: 16,
-    padding: 30,
-    alignItems: "center",
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    borderStyle: "dashed",
-  },
-  comingSoonIcon: {
-    fontSize: 40,
-    marginBottom: 12,
-  },
-  comingSoonTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: COLORS.primary,
-    marginBottom: 8,
-  },
-  comingSoonText: {
-    fontSize: 13,
-    color: COLORS.textLight,
-    textAlign: "center",
-    lineHeight: 20,
-  },
-  geniusCompetitionCard: {
-    backgroundColor: COLORS.primary,
-    marginHorizontal: 16,
-    marginVertical: 20,
-    borderRadius: 16,
-    padding: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    elevation: 3,
-  },
-  geniusCompetitionIcon: {
-    fontSize: 32,
-    marginRight: 14,
-  },
-  geniusCompetitionTextGroup: {
-    flex: 1,
-  },
-  geniusCompetitionTitle: {
-    fontSize: 16,
-    fontWeight: "bold",
-    color: COLORS.white,
-  },
-  geniusCompetitionSubtitle: {
-    fontSize: 12,
-    color: "rgba(255,255,255,0.7)",
-    marginTop: 3,
-  },
-  geniusCompetitionArrow: {
-    fontSize: 26,
-    color: "rgba(255,255,255,0.6)",
+    color: COLORS.textDark,
+    paddingHorizontal: 16,
+    paddingTop: 22,
+    paddingBottom: 4,
   },
   emptyCard: {
     backgroundColor: COLORS.white,
     margin: 16,
     borderRadius: 14,
-    padding: 30,
+    padding: 28,
     alignItems: "center",
   },
-  emptyIcon: {
-    fontSize: 40,
-    marginBottom: 12,
-  },
-  emptyText: {
-    fontSize: 15,
-    color: COLORS.textDark,
-    fontWeight: "600",
-    textAlign: "center",
-  },
+  emptyIcon: { fontSize: 38, marginBottom: 10 },
+  emptyText: { fontSize: 15, color: COLORS.textDark, fontWeight: "600" },
   emptySubText: {
     fontSize: 12,
     color: COLORS.textLight,
@@ -1093,7 +742,7 @@ const styles = StyleSheet.create({
   sessionCard: {
     backgroundColor: COLORS.white,
     marginHorizontal: 16,
-    marginBottom: 10,
+    marginTop: 10,
     borderRadius: 12,
     padding: 14,
     flexDirection: "row",
@@ -1102,16 +751,8 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderLeftColor: COLORS.secondary,
   },
-  sessionSubject: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: COLORS.textDark,
-  },
-  sessionExam: {
-    fontSize: 11,
-    color: COLORS.textLight,
-    marginTop: 3,
-  },
+  sessionSubject: { fontSize: 14, fontWeight: "600", color: COLORS.textDark },
+  sessionDate: { fontSize: 11, color: COLORS.textLight, marginTop: 3 },
   sessionScore: {
     backgroundColor: COLORS.primary,
     borderRadius: 8,
@@ -1119,34 +760,59 @@ const styles = StyleSheet.create({
     minWidth: 50,
     alignItems: "center",
   },
-  sessionScoreText: {
-    color: COLORS.white,
-    fontWeight: "bold",
-    fontSize: 14,
-  },
+  sessionScoreText: { color: COLORS.white, fontWeight: "bold", fontSize: 14 },
+
   bottomNav: {
     flexDirection: "row",
     backgroundColor: COLORS.white,
     marginHorizontal: 16,
     marginTop: 24,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 12,
     justifyContent: "space-around",
     elevation: 2,
   },
-  navButton: {
-    alignItems: "center",
-    padding: 8,
-  },
-  navIcon: {
-    fontSize: 24,
-  },
+  navButton: { alignItems: "center", padding: 8 },
+  navIcon: { fontSize: 24 },
   navLabel: {
     fontSize: 11,
     color: COLORS.textDark,
     marginTop: 4,
     fontWeight: "600",
   },
+
+  setupCard: {
+    backgroundColor: COLORS.white,
+    marginHorizontal: 16,
+    marginTop: -30,
+    borderRadius: 16,
+    padding: 24,
+    alignItems: "center",
+    elevation: 3,
+  },
+  setupIcon: { fontSize: 48, marginBottom: 12 },
+  setupTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: COLORS.primary,
+    marginBottom: 8,
+  },
+  setupText: {
+    fontSize: 14,
+    color: COLORS.textLight,
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  setupButton: {
+    backgroundColor: COLORS.secondary,
+    borderRadius: 10,
+    paddingVertical: 14,
+    width: "100%",
+    alignItems: "center",
+  },
+  setupButtonText: { color: COLORS.white, fontSize: 15, fontWeight: "bold" },
+
   broadcastOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.6)",
@@ -1161,10 +827,7 @@ const styles = StyleSheet.create({
     width: "100%",
     alignItems: "center",
   },
-  broadcastIcon: {
-    fontSize: 40,
-    marginBottom: 10,
-  },
+  broadcastIcon: { fontSize: 40, marginBottom: 10 },
   broadcastTitle: {
     fontSize: 18,
     fontWeight: "bold",
@@ -1185,47 +848,5 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 40,
   },
-  broadcastButtonText: {
-    color: COLORS.white,
-    fontWeight: "bold",
-    fontSize: 15,
-  },
-  onboardingPromptCard: {
-    backgroundColor: COLORS.white,
-    marginHorizontal: 16,
-    marginTop: 20,
-    borderRadius: 14,
-    padding: 24,
-    alignItems: "center",
-  },
-  onboardingIcon: {
-    fontSize: 48,
-    marginBottom: 12,
-  },
-  onboardingTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: COLORS.primary,
-    marginBottom: 8,
-  },
-  onboardingText: {
-    fontSize: 14,
-    color: COLORS.textLight,
-    textAlign: "center",
-    lineHeight: 20,
-    marginBottom: 20,
-  },
-  onboardingButton: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    width: "100%",
-    alignItems: "center",
-  },
-  onboardingButtonText: {
-    color: COLORS.white,
-    fontSize: 15,
-    fontWeight: "bold",
-  },
+  broadcastButtonText: { color: COLORS.white, fontWeight: "bold", fontSize: 15 },
 });

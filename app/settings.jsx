@@ -21,7 +21,7 @@ import {
 } from "../database/localCache";
 import { updatePassword, logoutStudent } from "../services/authService";
 import AppTextInput from "../components/AppTextInput";
-import { clearOnboardingCache } from "../utils/onboarding";
+import { PAYMENTS_ENABLED } from "../constants/featureFlags";
 
 const CLASS_LEVELS = ["SSS1", "SSS2", "SSS3", "Graduate"];
 
@@ -256,6 +256,7 @@ const SettingsScreen = ({ route, navigation }) => {
           </TouchableOpacity>
         </View>
 
+        {PAYMENTS_ENABLED && (<>
         {/* ── SUBSCRIPTION SECTION ── */}
         <Text style={styles.sectionTitle}>Subscription</Text>
 
@@ -292,6 +293,8 @@ const SettingsScreen = ({ route, navigation }) => {
             </Text>
           </TouchableOpacity>
         )}
+
+        </>)}
 
         {/* ── DATA MANAGEMENT ── */}
         <Text style={styles.sectionTitle}>Data Management</Text>
@@ -346,32 +349,18 @@ const SettingsScreen = ({ route, navigation }) => {
         {/* ── ABOUT SECTION ── */}
         <Text style={styles.sectionTitle}>About</Text>
 
-        <View style={styles.aboutCard}>
           <Text style={styles.aboutText}>
-            PassOnce CBT is a comprehensive Computer Based Test practice app for
-            Nigerian secondary school students preparing for JAMB, WAEC, NECO,
-            NABTEB and Post UTME examinations.
+            PassOnce CBT is a Computer Based Test practice app for Nigerian
+            secondary school students preparing for JAMB.
           </Text>
           <Text style={styles.aboutText}>
-            All questions are stored locally on your device. No internet
-            connection is required to take practice tests.
+            An internet connection is required to practice and to join
+            competitions.
           </Text>
           <Text style={styles.aboutCopyright}>
             © 2026 PassOnce CBT. All rights reserved.
           </Text>
-        </View>
 
-        <TouchableOpacity
-          style={styles.logoutButton}
-          onPress={async () => {
-            await clearOnboardingCache(student.id);
-            alert("Onboarding reset! Log out and back in to see it again.");
-          }}
-        >
-          <Text style={styles.logoutButtonText}>
-            Reset Onboarding (Testing)
-          </Text>
-        </TouchableOpacity>
 
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <Text style={styles.logoutButtonText}>🚪 Log Out</Text>

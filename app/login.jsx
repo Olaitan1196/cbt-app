@@ -43,11 +43,7 @@ export default function LoginScreen({ navigation, route }) {
       const { getCurrentProfile } = require("../services/authService");
       const profile = await getCurrentProfile();
 
-      if (profile && !profile.has_met_master_ajasa) {
-        navigation.replace("MasterAjasaWelcome");
-      } else {
-        navigation.replace("Dashboard");
-      }
+      navigation.replace("Splash");
     } catch (error) {
       Alert.alert("Login Failed", error.message || "Something went wrong.");
     } finally {

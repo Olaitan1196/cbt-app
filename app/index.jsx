@@ -1,8 +1,9 @@
 import React, { useEffect } from "react";
-import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, ActivityIndicator, Image } from "react-native";
 import { getCurrentProfileWithDeviceCheck } from "../services/authService";
 import { hasCompletedOnboarding } from "../utils/onboarding";
 import { COLORS } from "../constants/colors";
+import { PAYMENTS_ENABLED } from "../constants/featureFlags";
 
 export default function SplashScreen({ navigation }) {
   useEffect(() => {
@@ -29,7 +30,7 @@ export default function SplashScreen({ navigation }) {
         const isSubscribed = profile.subscription_tier && profile.subscription_tier !== 'FREE';
         
         // Check trial expiry
-        if (!profile.is_paid && !isSubscribed) {
+        if (PAYMENTS_ENABLED && !profile.is_paid && !isSubscribed) {
           const startDate = new Date(profile.trial_start_date);
           const today = new Date();
           const diffDays = Math.floor(
@@ -39,12 +40,6 @@ export default function SplashScreen({ navigation }) {
             navigation.replace("TrialExpired", { profile });
             return;
           }
-        }
-
-        // Check if they've met Master Ajasa yet
-        if (!profile.has_met_master_ajasa) {
-          navigation.replace("MasterAjasaWelcome");
-          return;
         }
 
         // Check if they completed onboarding
@@ -59,7 +54,9 @@ export default function SplashScreen({ navigation }) {
         if (!completed) {
           // First time user - send to onboarding
           console.log("✅ Showing onboarding screens");
-          navigation.replace("OnboardingExamSelect");
+          navigation.replace("OnboardingSubjectSelect", {
+            selectedExam: { id: "jamb", name: "JAMB" },
+          });
           return;
         }
 
@@ -78,10 +75,14 @@ export default function SplashScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>PassOnce CBT</Text>
+      <Image
+        source={require("../assets/splash-logo.png")}
+        style={styles.logo}
+        resizeMode="contain"
+      />
       <ActivityIndicator
         size="large"
-        color={COLORS.primary}
+        color={COLORS.secondary}
         style={styles.spinner}
       />
     </View>
@@ -95,10 +96,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#fff",
   },
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    color: COLORS.primary,
+  logo: {
+    width: "75%",
+    height: 320,
   },
   spinner: {
     marginTop: 20,
