@@ -13,6 +13,8 @@ import {
   TouchableOpacity,
   SafeAreaView,
   Modal,
+  Alert,
+  BackHandler,
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { getDb } from '../database/localCache';
@@ -34,7 +36,7 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
   );
 
   const [timeLeft, setTimeLeft] = useState(
-    route.params.timeLeft || timerMinutes * 60
+    route.params.timeLeft ?? timerMinutes * 60
   );
 
   const [autoSubmitModal, setAutoSubmitModal] = useState(false);
@@ -42,14 +44,35 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
   const [unansweredCount, setUnansweredCount] = useState(0);
   const [unansweredBySubject, setUnansweredBySubject] = useState({});
   const timerRef = useRef(null);
+  const [started, setStarted] = useState(route.params.started || false);
 
   const { isFreeTier } = useIsFreeTier(student.id);
   const { show: showInterstitial } = useInterstitialAd();
 
   useEffect(() => {
+    if (!started) return;
     startTimer();
     return () => clearInterval(timerRef.current);
-  }, []);
+  }, [started]);
+
+  // Once the exam starts, Back asks before leaving
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!started) return false;
+
+      Alert.alert('Leave Exam?', 'Your answers will be lost.', [
+        { text: 'Stay', style: 'cancel' },
+        {
+          text: 'Leave',
+          style: 'destructive',
+          onPress: () =>
+            navigation.reset({ index: 0, routes: [{ name: 'Dashboard' }] }),
+        },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [started]);
 
   const startTimer = () => {
     timerRef.current = setInterval(() => {
@@ -104,7 +127,8 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
       showInterstitial();
     }
 
-    navigation.navigate('SimulationQuiz', {
+    // replace, so old lobby copies don't pile up behind the exam
+    navigation.replace('SimulationQuiz', {
       student,
       subjects,
       allQuestions,
@@ -280,6 +304,7 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
               key={subject}
               style={styles.subjectCard}
               onPress={() => handleSelectSubject(subject)}
+              disabled={!started || progress.total === 0}
             >
               {/* Subject number and name */}
               <View style={styles.subjectLeft}>
@@ -330,9 +355,11 @@ const SimulationLobbyScreen = ({ route, navigation }) => {
       <View style={styles.submitContainer}>
         <TouchableOpacity
           style={styles.submitButton}
-          onPress={handleSubmitPress}
+          onPress={started ? handleSubmitPress : () => setStarted(true)}
         >
-          <Text style={styles.submitButtonText}>Submit Exam</Text>
+          <Text style={styles.submitButtonText}>
+            {started ? 'Submit Exam' : 'Start Exam'}
+          </Text>
         </TouchableOpacity>
       </View>
 

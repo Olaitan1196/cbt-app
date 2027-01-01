@@ -13,9 +13,11 @@ import {
   ScrollView,
   Modal,
   Alert,
+  BackHandler,
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import useIsFreeTier from '../hooks/useIsFreeTier';
+import { usesCalculator, CalculatorButton, CalculatorPanel } from '../components/JambCalculator';
 import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const SimulationQuizScreen = ({ route, navigation }) => {
@@ -33,6 +35,7 @@ const SimulationQuizScreen = ({ route, navigation }) => {
   const [timeLeft, setTimeLeft] = useState(route.params.timeLeft || timerMinutes * 60);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [switchModal, setSwitchModal] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
   const timerRef = useRef(null);
   const answersRef = useRef(answers);
   answersRef.current = answers;
@@ -144,9 +147,19 @@ const SimulationQuizScreen = ({ route, navigation }) => {
       allQuestions,
       answers: answersRef.current,
       timeLeft: timeUp ? 0 : timeLeft,
+      started: true,
       timerMinutes,
     });
   };
+
+  // Back returns to the lobby and keeps answers and time
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBackToLobby(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [timeLeft]);
 
   const handleSwitchSubject = () => {
     setSwitchModal(true);
@@ -177,8 +190,13 @@ const SimulationQuizScreen = ({ route, navigation }) => {
           <Text style={styles.topBarSubject}>{currentSubject}</Text>
           <Text style={styles.topBarExam}>JAMB Simulation</Text>
         </View>
-        <View style={[styles.timerBox, { backgroundColor: getTimerColor() }]}>
-          <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={[styles.timerBox, { backgroundColor: getTimerColor() }]}>
+            <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+          </View>
+          {usesCalculator(currentQuestion?.subject) && (
+            <CalculatorButton onPress={() => setShowCalculator(!showCalculator)} />
+          )}
         </View>
       </View>
 
@@ -192,14 +210,6 @@ const SimulationQuizScreen = ({ route, navigation }) => {
 
       {/* ── SCROLLABLE CONTENT ── */}
       <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
-
-        {currentQuestion?.year > 0 && (
-          <View style={styles.yearTag}>
-            <Text style={styles.yearTagText}>
-              JAMB {currentQuestion?.year}
-            </Text>
-          </View>
-        )}
 
         {/* ── INSTRUCTION (if any) ── */}
         {currentInstruction ? (
@@ -377,6 +387,9 @@ const SimulationQuizScreen = ({ route, navigation }) => {
         </View>
       </Modal>
 
+      {showCalculator && (
+        <CalculatorPanel onClose={() => setShowCalculator(false)} />
+      )}
     </SafeAreaView>
   );
 };

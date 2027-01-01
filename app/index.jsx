@@ -1,14 +1,70 @@
-import React, { useEffect } from "react";
-import { View, Text, StyleSheet, ActivityIndicator, Image } from "react-native";
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  Image,
+  Alert,
+  TouchableOpacity,
+  Linking,
+} from "react-native";
+import * as Application from "expo-application";
+import { checkForUpdate } from "../utils/versionCheck";
 import { getCurrentProfileWithDeviceCheck } from "../services/authService";
 import { hasCompletedOnboarding } from "../utils/onboarding";
 import { COLORS } from "../constants/colors";
 import { PAYMENTS_ENABLED } from "../constants/featureFlags";
 
+// Stops the optional prompt showing again after login in the same session
+let optionalPromptShown = false;
+
+const openPlayStore = async () => {
+  const id = Application.applicationId;
+  try {
+    await Linking.openURL(`market://details?id=${id}`);
+  } catch (error) {
+    Linking.openURL(
+      `https://play.google.com/store/apps/details?id=${id}`,
+    ).catch(() => {});
+  }
+};
+
+const askToUpdate = () =>
+  new Promise((resolve) => {
+    Alert.alert(
+      "Update Available",
+      "A new version of PassOnce is on the Play Store.",
+      [
+        { text: "Later", style: "cancel", onPress: resolve },
+        {
+          text: "Update",
+          onPress: () => {
+            openPlayStore();
+            resolve();
+          },
+        },
+      ],
+    );
+  });
+
 export default function SplashScreen({ navigation }) {
+  const [updateRequired, setUpdateRequired] = useState(false);
   useEffect(() => {
     const checkSession = async () => {
       try {
+        const update = await checkForUpdate();
+
+        if (update === "required") {
+          setUpdateRequired(true);
+          return;
+        }
+
+        if (update === "optional" && !optionalPromptShown) {
+          optionalPromptShown = true;
+          await askToUpdate();
+        }
+
         // Ask Supabase: is anyone logged in right now, and is THIS
         // the authorized device for that account?
         const { profile, kickedOut } = await getCurrentProfileWithDeviceCheck();
@@ -73,6 +129,20 @@ export default function SplashScreen({ navigation }) {
     checkSession();
   }, []);
 
+  if (updateRequired) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.updateTitle}>Update Required</Text>
+        <Text style={styles.updateText}>
+          Please update PassOnce from the Play Store to continue.
+        </Text>
+        <TouchableOpacity style={styles.updateButton} onPress={openPlayStore}>
+          <Text style={styles.updateButtonText}>Update Now</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <Image
@@ -102,5 +172,29 @@ const styles = StyleSheet.create({
   },
   spinner: {
     marginTop: 20,
+  },
+  updateTitle: {
+    fontSize: 22,
+    fontWeight: "bold",
+    color: COLORS.primary,
+  },
+  updateText: {
+    fontSize: 15,
+    color: "#666",
+    textAlign: "center",
+    marginTop: 12,
+    paddingHorizontal: 30,
+  },
+  updateButton: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 40,
+    marginTop: 24,
+  },
+  updateButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "bold",
   },
 });

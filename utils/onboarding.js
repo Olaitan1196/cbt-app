@@ -72,13 +72,15 @@ export const saveStudentSelections = async (userId, examBody, selectedSubjects) 
     if (error) throw error;
 
     // Also update profiles table
-    await supabase
+    const { error: profileError } = await supabase
       .from('profiles')
       .update({
         selected_exam_body: examBody,
         selected_subjects: selectedSubjects,
       })
       .eq('id', userId);
+
+    if (profileError) throw profileError;
 
     // Cache in AsyncStorage
     await AsyncStorage.setItem(`student_selections_${userId}`, JSON.stringify({

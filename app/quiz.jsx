@@ -10,7 +10,9 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { getDb } from '../database/localCache';
+import { pickQuestions } from '../utils/pickQuestions';
 import useIsFreeTier from '../hooks/useIsFreeTier';
+import { usesCalculator, CalculatorButton, CalculatorPanel } from '../components/JambCalculator';
 import useInterstitialAd from '../hooks/useInterstitialAd';
 
 const QuizScreen = ({ route, navigation }) => {
@@ -24,6 +26,8 @@ const QuizScreen = ({ route, navigation }) => {
     timerMinutes,
     yearFrom,
     yearTo,
+    rangeFrom,
+    rangeTo,
   } = route.params;
 
   const [questions, setQuestions] = useState([]);
@@ -33,6 +37,7 @@ const QuizScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(true);
   const [autoSubmitModal, setAutoSubmitModal] = useState(false);
   const [warnModal, setWarnModal] = useState(false);
+    const [showCalculator, setShowCalculator] = useState(false);
   const [unansweredList, setUnansweredList] = useState([]);
 
   // For passage — we store the current passage to display
@@ -135,40 +140,30 @@ const QuizScreen = ({ route, navigation }) => {
         sql += ' AND institution_id = ?';
         params.push(institution.id);
       }
-      sql += ` ${yearClause} ORDER BY id ASC`;
+      sql += ` ${yearClause} ORDER BY remote_id ASC`;
 
       const all = await db.getAllSync(sql, params);
 
-      // Group passage questions together; standalone questions stand alone.
-      const groups = {};
-      const units = [];
-      for (const q of all) {
-        if (q.passage_group) {
-          if (!groups[q.passage_group]) {
-            groups[q.passage_group] = [];
-            units.push(groups[q.passage_group]);
+      const start = rangeFrom ? rangeFrom - 1 : 0;
+      const pool = all.slice(start, rangeTo || all.length);
+
+      // If the range starts partway through a passage set, bring the passage along
+      const seen = new Set();
+      const prepared = pool.map((q, i) => {
+        const key = `${q.year}-${q.passage_group}`;
+        if (!q.passage_group || seen.has(key)) return q;
+        seen.add(key);
+        if (q.passage) return q;
+        for (let j = start + i - 1; j >= 0; j--) {
+          const p = all[j];
+          if (p.year === q.year && p.passage_group === q.passage_group && p.passage) {
+            return { ...q, passage: p.passage };
           }
-          groups[q.passage_group].push(q);
-        } else {
-          units.push([q]);
         }
-      }
+        return q;
+      });
 
-      // Shuffle the units randomly
-      for (let i = units.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [units[i], units[j]] = [units[j], units[i]];
-      }
-
-      // Take units until we reach the number of questions requested.
-      // A passage group that would go over the limit is skipped.
-      const picked = [];
-      for (const unit of units) {
-        if (picked.length >= limit) break;
-        if (picked.length + unit.length <= limit) {
-          picked.push(...unit);
-        }
-      }
+      const picked = pickQuestions(prepared, limit);
 
       console.log(`Successfully picked ${picked.length} random questions.`);
       setQuestions(picked);
@@ -345,21 +340,17 @@ const QuizScreen = ({ route, navigation }) => {
           <Text style={styles.topBarSubject}>{subject}</Text>
           <Text style={styles.topBarExam}>{examBody}</Text>
         </View>
-        <View style={[styles.timerBox, { backgroundColor: getTimerColor() }]}>
-          <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={[styles.timerBox, { backgroundColor: getTimerColor() }]}>
+            <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+          </View>
+          {usesCalculator(currentQuestion?.subject) && (
+            <CalculatorButton onPress={() => setShowCalculator(!showCalculator)} />
+          )}
         </View>
       </View>
 
       <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
-
-        {/* ── YEAR TAG ── */}
-        {currentQuestion.year > 0 && (
-          <View style={styles.yearTag}>
-            <Text style={styles.yearTagText}>
-              {examBody} {currentQuestion.year}
-            </Text>
-          </View>
-        )}
 
         {/* ── INSTRUCTION (if any) ── */}
         {currentInstruction ? (
@@ -555,6 +546,9 @@ const QuizScreen = ({ route, navigation }) => {
         </View>
       </Modal>
 
+      {showCalculator && (
+        <CalculatorPanel onClose={() => setShowCalculator(false)} />
+      )}
     </SafeAreaView>
   );
 };

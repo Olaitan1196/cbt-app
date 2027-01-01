@@ -331,12 +331,31 @@ export const requestPasswordReset = async (identifier) => {
     email = foundEmail;
   }
 
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: 'passonce://reset-password',
-  });
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
 
   if (error) {
     throw error;
+  }
+
+  // The screens need the real email to check the code,
+  // even if the student typed a username.
+  return email;
+};
+
+// ============================================================
+// CHECK THE 6-DIGIT RESET CODE
+// ============================================================
+// A correct code signs the student into a recovery session,
+// which lets updatePassword() set the new password.
+export const verifyResetCode = async (email, code) => {
+  const { error } = await supabase.auth.verifyOtp({
+    email,
+    token: code.trim(),
+    type: 'recovery',
+  });
+
+  if (error) {
+    throw new Error('That code is wrong or has expired. Please check it or request a new one.');
   }
 
   return true;

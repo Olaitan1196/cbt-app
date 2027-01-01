@@ -25,6 +25,7 @@ import { fetchActiveBroadcasts } from "../services/broadcastService";
 import AdBanner from "../components/AdBanner";
 import useInterstitialAd from "../hooks/useInterstitialAd";
 import { PAYMENTS_ENABLED } from "../constants/featureFlags";
+import { getSelectionError } from "../constants/subjectRules";
 
 // JAMB is the only exam in this release.
 const EXAM = { id: "jamb", name: "JAMB" };
@@ -63,6 +64,7 @@ const DashboardScreen = ({ route, navigation }) => {
   const [totalAttempted, setTotalAttempted] = useState(0);
   const [averageScore, setAverageScore] = useState(0);
   const [currentRank, setCurrentRank] = useState(null);
+  const [simStats, setSimStats] = useState({ total: 0, avg: 0 });
 
   const [showWelcome, setShowWelcome] = useState(false);
   const [welcomeMessage, setWelcomeMessage] = useState("");
@@ -110,9 +112,21 @@ const DashboardScreen = ({ route, navigation }) => {
         }
       }
 
-      setCheckingAccess(false);
-
       const subjects = freshProfile.selected_subjects || [];
+
+      // Existing users whose saved subjects break the rules must re-select
+      if (
+        freshProfile.selected_exam_body &&
+        getSelectionError(EXAM.id, subjects)
+      ) {
+        navigation.replace("OnboardingSubjectSelect", {
+          selectedExam: EXAM,
+          mustReselect: true,
+        });
+        return;
+      }
+
+      setCheckingAccess(false);
       setHasSetup(!!freshProfile.selected_exam_body);
       setSelectedSubjects(subjects);
       setLoading(false);
@@ -149,7 +163,8 @@ const DashboardScreen = ({ route, navigation }) => {
   const loadStudentStats = async (activeProfile) => {
     try {
       const db = await getDb();
-      const examBodyId = activeProfile.selected_exam_body;
+      // Sessions are saved as "JAMB", the profile stores "jamb"
+      const examBodyId = activeProfile.selected_exam_body?.toUpperCase();
 
       let whereClause = "student_id = ?";
       let params = [activeProfile.id];
@@ -172,17 +187,24 @@ const DashboardScreen = ({ route, navigation }) => {
       );
       setRecentSessions(sessions);
 
-      const totalResult = db.getFirstSync(
-        `SELECT COUNT(*) as total FROM sessions WHERE ${whereClause}`,
-        params,
+      const overall = db.getFirstSync(
+        `SELECT COUNT(*) as total, AVG(score_percentage) as avg FROM sessions
+         WHERE student_id = ? AND exam_body IN ('JAMB', 'JAMB_SIMULATION')`,
+        [activeProfile.id],
       );
-      setTotalAttempted(totalResult?.total || 0);
+      setTotalAttempted(overall?.total || 0);
 
-      const avgResult = db.getFirstSync(
-        `SELECT AVG(score_percentage) as avg FROM sessions WHERE ${whereClause}`,
-        params,
+      const simulation = db.getFirstSync(
+        `SELECT COUNT(*) as total, AVG(score_percentage) as avg FROM sessions
+         WHERE student_id = ? AND exam_body = 'JAMB_SIMULATION'`,
+        [activeProfile.id],
       );
-      const avg = Math.round(avgResult?.avg || 0);
+      setSimStats({
+        total: simulation?.total || 0,
+        avg: Math.round(simulation?.avg || 0),
+      });
+
+      const avg = Math.round(overall?.avg || 0);
       setAverageScore(avg);
 
       const rank = getRank(avg);
@@ -268,7 +290,12 @@ const DashboardScreen = ({ route, navigation }) => {
 
   const handleSimulationPress = () =>
     requireInternet(() =>
-      goWithAd(() => navigation.navigate("JambSimulation", { student })),
+      goWithAd(() =>
+        navigation.navigate("JambSimulation", {
+          student,
+          subjects: selectedSubjects,
+        }),
+      ),
     );
 
   const handleGeniusPress = () =>
@@ -389,6 +416,17 @@ const DashboardScreen = ({ route, navigation }) => {
                 {currentRank?.name || "Novice"}
               </Text>
               <Text style={styles.statLabel}>Rank</Text>
+            </View>
+          </View>
+
+          <View style={[styles.statsRow, { marginTop: 10 }]}>
+            <View style={styles.statCard}>
+              <Text style={styles.statNumber}>{simStats.total}</Text>
+              <Text style={styles.statLabel}>Simulations Taken</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statNumber}>{simStats.avg}%</Text>
+              <Text style={styles.statLabel}>Simulation Average</Text>
             </View>
           </View>
 

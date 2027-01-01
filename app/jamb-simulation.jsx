@@ -15,296 +15,132 @@ import {
   TouchableOpacity,
   SafeAreaView,
   Alert,
-  Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { COLORS } from '../constants/colors';
-import { SUBJECTS } from '../constants/subjects';
-import { getDb } from '../database/localCache';
-
-// English is always included. Student picks from the rest.
+import { getDb, downloadAndCacheQuestions } from '../database/localCache';
+import { pickQuestions } from '../utils/pickQuestions';
 const ENGLISH = 'English Language';
-const JAMB_SUBJECTS_WITHOUT_ENGLISH = SUBJECTS.JAMB.filter(
-  (s) => s !== ENGLISH
-);
+const getLimit = (subject) => (subject === ENGLISH ? 60 : 40);
 
 const JambSimulationScreen = ({ route, navigation }) => {
-  const { student } = route.params;
+  const { student, subjects = [] } = route.params;
+  // English always comes first
+  const examSubjects = [ENGLISH, ...subjects.filter((s) => s !== ENGLISH)];
+  const [progress, setProgress] = useState('');
 
-  // The 3 subjects the student will pick
-  const [selectedSubjects, setSelectedSubjects] = useState([]);
-  const [confirmModal, setConfirmModal] = useState(false);
-
-  const toggleSubject = (subject) => {
-    if (selectedSubjects.includes(subject)) {
-      // Remove it if already selected
-      setSelectedSubjects(selectedSubjects.filter((s) => s !== subject));
-    } else {
-      if (selectedSubjects.length >= 3) {
-        Alert.alert(
-          'Maximum Reached',
-          'You can only select 3 more subjects. English Language is already included.'
-        );
-        return;
-      }
-      setSelectedSubjects([...selectedSubjects, subject]);
-    }
-  };
-
-  const handleProceed = () => {
-    if (selectedSubjects.length < 3) {
-      Alert.alert(
-        'Select 3 More Subjects',
-        `You have selected ${selectedSubjects.length} subject(s). You need exactly 3 more subjects in addition to English Language.`
-      );
-      return;
-    }
-    // Show confirmation modal
-    setConfirmModal(true);
-  };
-
-  const handleStartSimulation = () => {
-    setConfirmModal(false);
-
-    // All four subjects in order — English first
-    const allFourSubjects = [ENGLISH, ...selectedSubjects];
-
-    // Load questions for all subjects and combine them
-    loadSimulationQuestions(allFourSubjects);
-  };
-
-const loadSimulationQuestions = async (subjects) => {
+  const handleContinue = async () => {
     try {
       const db = await getDb();
       let allQuestions = [];
+      const shortages = [];
 
-      for (const subject of subjects) {
-        const limit = subject === ENGLISH ? 60 : 40;
+      for (const subject of examSubjects) {
+        setProgress(`Preparing ${subject}...`);
+        await downloadAndCacheQuestions('JAMB', subject);
 
-        const questions = db.getAllSync(
+        const limit = getLimit(subject);
+        const rows = db.getAllSync(
           `SELECT * FROM questions
            WHERE exam_body = 'JAMB' AND subject = ?
-           ORDER BY RANDOM() LIMIT ?`,
-          [subject, limit]
+           ORDER BY remote_id`,
+          [subject]
         );
+        const questions = pickQuestions(rows, limit);
 
-        const tagged = questions.map((q) => ({
-          ...q,
-          simulation_subject: subject,
-        }));
+        if (questions.length < limit) {
+          shortages.push(`${subject}: ${questions.length} of ${limit}`);
+        }
 
-        allQuestions = [...allQuestions, ...tagged];
+        allQuestions = allQuestions.concat(
+          questions.map((q) => ({ ...q, simulation_subject: subject }))
+        );
       }
 
+      // The student left this screen while we were downloading
+      if (!navigation.isFocused()) return;
+
       if (allQuestions.length === 0) {
-        Alert.alert(
-          'No Questions Found',
-          'There are no JAMB questions in the database yet for the selected subjects.'
-        );
+        Alert.alert('No Questions Found', 'No questions are available for your subjects yet.');
         return;
       }
 
-      // Go to lobby instead of quiz directly
       navigation.navigate('SimulationLobby', {
         student,
-        subjects,
+        subjects: examSubjects,
         allQuestions,
         answers: {},
         timeLeft: 90 * 60,
         timerMinutes: 90,
       });
 
+      if (shortages.length > 0) {
+        Alert.alert(
+          'Please Note',
+          `Some subjects have fewer questions than a full exam:\n\n${shortages.join('\n')}`
+        );
+      }
     } catch (error) {
       console.log('Simulation load error:', error);
-      Alert.alert('Error', 'Could not load questions. Please try again.');
+      Alert.alert('Error', 'Could not download questions. Check your internet and try again.');
+    } finally {
+      setProgress('');
     }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView showsVerticalScrollIndicator={false}>
-
-        {/* ── HEADER ── */}
         <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-          >
-            <Text style={styles.backText}>← Back</Text>
+          <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
+            <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>JAMB Simulation</Text>
-          <Text style={styles.headerSubtitle}>
-            Full exam experience — 180 questions — 90 minutes
-          </Text>
+          <Text style={styles.headerSubtitle}>180 questions, 90 minutes</Text>
         </View>
 
-        {/* ── RULES CARD ── */}
         <View style={styles.rulesCard}>
-          <Text style={styles.rulesTitle}>📋 Exam Rules</Text>
-          <Text style={styles.ruleItem}>⏱ Time: 90 minutes (fixed)</Text>
-          <Text style={styles.ruleItem}>📚 Subjects: 4 (English + 3 of your choice)</Text>
-          <Text style={styles.ruleItem}>❓ English Language: 60 questions</Text>
-          <Text style={styles.ruleItem}>❓ Other subjects: 40 questions each</Text>
-          <Text style={styles.ruleItem}>🎯 Total: 180 questions</Text>
-          <Text style={styles.ruleItem}>💯 Score: Out of 400</Text>
-          <Text style={styles.ruleItem}>🚫 No topic filter or year range</Text>
+          <Text style={styles.rulesTitle}>Exam Rules</Text>
+          <Text style={styles.ruleItem}>English Language: 60 questions</Text>
+          <Text style={styles.ruleItem}>Other subjects: 40 questions each</Text>
+          <Text style={styles.ruleItem}>Score: out of 400</Text>
+          <Text style={styles.ruleItem}>The timer starts when you tap Start Exam</Text>
         </View>
 
-        {/* ── ENGLISH — LOCKED IN ── */}
         <Text style={styles.sectionTitle}>Your Subjects</Text>
 
-        <View style={styles.lockedSubject}>
-          <View style={styles.lockedLeft}>
-            <Text style={styles.lockedIcon}>🔒</Text>
-            <View>
-              <Text style={styles.lockedName}>English Language</Text>
-              <Text style={styles.lockedNote}>
-                Automatically included — 60 questions
-              </Text>
-            </View>
-          </View>
-          <View style={styles.lockedBadge}>
-            <Text style={styles.lockedBadgeText}>Fixed</Text>
-          </View>
-        </View>
-
-        {/* Selected subjects preview */}
-        {selectedSubjects.map((subject) => (
-          <TouchableOpacity
-            key={subject}
-            style={styles.selectedSubjectRow}
-            onPress={() => toggleSubject(subject)}
-          >
+        {examSubjects.map((subject) => (
+          <View key={subject} style={styles.lockedSubject}>
             <View style={styles.lockedLeft}>
-              <Text style={styles.lockedIcon}>✅</Text>
               <View>
                 <Text style={styles.lockedName}>{subject}</Text>
-                <Text style={styles.lockedNote}>40 questions — tap to remove</Text>
+                <Text style={styles.lockedNote}>{getLimit(subject)} questions</Text>
               </View>
             </View>
-            <Text style={styles.removeText}>✕</Text>
-          </TouchableOpacity>
+          </View>
         ))}
 
-        {/* Slots remaining */}
-        {selectedSubjects.length < 3 && (
-          <View style={styles.slotsRemaining}>
-            <Text style={styles.slotsText}>
-              Select {3 - selectedSubjects.length} more subject
-              {3 - selectedSubjects.length !== 1 ? 's' : ''} below
-            </Text>
-          </View>
-        )}
-
-        {/* ── SUBJECT PICKER ── */}
-        <Text style={styles.sectionTitle}>Choose 3 More Subjects</Text>
-
-        {JAMB_SUBJECTS_WITHOUT_ENGLISH.map((subject) => {
-          const isSelected = selectedSubjects.includes(subject);
-          return (
-            <TouchableOpacity
-              key={subject}
-              style={[
-                styles.subjectOption,
-                isSelected && styles.subjectOptionSelected,
-              ]}
-              onPress={() => toggleSubject(subject)}
-            >
-              <Text style={[
-                styles.subjectOptionText,
-                isSelected && styles.subjectOptionTextSelected,
-              ]}>
-                {subject}
-              </Text>
-              {isSelected && (
-                <Text style={styles.checkmark}>✓</Text>
-              )}
-            </TouchableOpacity>
-          );
-        })}
-
-        {/* ── PROCEED BUTTON ── */}
         <View style={styles.proceedContainer}>
           <TouchableOpacity
-            style={[
-              styles.proceedButton,
-              selectedSubjects.length < 3 && styles.proceedButtonDisabled,
-            ]}
-            onPress={handleProceed}
+            style={[styles.proceedButton, !!progress && styles.proceedButtonDisabled]}
+            onPress={handleContinue}
+            disabled={!!progress}
           >
-            <Text style={styles.proceedButtonText}>
-              {selectedSubjects.length < 3
-                ? `Select ${3 - selectedSubjects.length} More Subject${3 - selectedSubjects.length !== 1 ? 's' : ''}`
-                : 'Proceed to Exam →'}
-            </Text>
+            {progress ? (
+              <>
+                <ActivityIndicator color={COLORS.primary} />
+                <Text style={[styles.proceedButtonText, { color: COLORS.primary }]}>
+                  {progress}
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.proceedButtonText}>Continue</Text>
+            )}
           </TouchableOpacity>
         </View>
 
         <View style={{ height: 40 }} />
       </ScrollView>
-
-      {/* ── CONFIRMATION MODAL ── */}
-      <Modal
-        visible={confirmModal}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setConfirmModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Ready to Start?</Text>
-            <Text style={styles.modalSubtitle}>
-              Your 4 subjects for this simulation:
-            </Text>
-
-            {/* Subject list in modal */}
-            <View style={styles.modalSubjectList}>
-              {[ENGLISH, ...selectedSubjects].map((subject, index) => (
-                <View key={subject} style={styles.modalSubjectRow}>
-                  <Text style={styles.modalSubjectNumber}>{index + 1}</Text>
-                  <Text style={styles.modalSubjectName}>{subject}</Text>
-                  <Text style={styles.modalSubjectQuestions}>
-                    {subject === ENGLISH ? '60 Qs' : '40 Qs'}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.modalDivider} />
-
-            <View style={styles.modalSummaryRow}>
-              <Text style={styles.modalSummaryLabel}>Total Questions</Text>
-              <Text style={styles.modalSummaryValue}>180</Text>
-            </View>
-            <View style={styles.modalSummaryRow}>
-              <Text style={styles.modalSummaryLabel}>Time Allowed</Text>
-              <Text style={styles.modalSummaryValue}>90 minutes</Text>
-            </View>
-            <View style={styles.modalSummaryRow}>
-              <Text style={styles.modalSummaryLabel}>Total Score</Text>
-              <Text style={styles.modalSummaryValue}>400 marks</Text>
-            </View>
-
-            <Text style={styles.modalWarning}>
-              ⚠️ Once you start, the timer begins immediately and cannot be paused.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.startButton}
-              onPress={handleStartSimulation}
-            >
-              <Text style={styles.startButtonText}>Start Simulation Now</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.cancelButton}
-              onPress={() => setConfirmModal(false)}
-            >
-              <Text style={styles.cancelText}>Go Back</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
     </SafeAreaView>
   );
 };

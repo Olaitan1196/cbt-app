@@ -15,7 +15,6 @@ import { COLORS } from '../constants/colors';
 export default function ForgotPasswordScreen({ navigation }) {
   const [identifier, setIdentifier] = useState('');
   const [loading, setLoading] = useState(false);
-  const [sent, setSent] = useState(false);
 
   const handleSendReset = async () => {
     if (!identifier.trim()) {
@@ -25,8 +24,8 @@ export default function ForgotPasswordScreen({ navigation }) {
 
     setLoading(true);
     try {
-      await requestPasswordReset(identifier.trim());
-      setSent(true);
+      const email = await requestPasswordReset(identifier.trim());
+      navigation.replace('ResetPassword', { email });
     } catch (error) {
       Alert.alert('Could Not Send Reset Email', error.message || 'Something went wrong.');
     } finally {
@@ -34,27 +33,11 @@ export default function ForgotPasswordScreen({ navigation }) {
     }
   };
 
-  if (sent) {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Check Your Email</Text>
-        <Text style={styles.subtitle}>
-          If an account exists for what you entered, a password reset link has been sent.
-          Open the email on this phone and tap the link to set a new password.
-        </Text>
-
-        <TouchableOpacity style={styles.button} onPress={() => navigation.replace('Login')}>
-          <Text style={styles.buttonText}>Back to Login</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Forgot Password</Text>
       <Text style={styles.subtitle}>
-        Enter your username or email. We will send you a link to reset your password.
+        Enter your username or email. We will email you a 6-digit code to reset your password.
       </Text>
 
       <Text style={styles.label}>Username or Email</Text>
@@ -71,7 +54,7 @@ export default function ForgotPasswordScreen({ navigation }) {
         {loading ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.buttonText}>Send Reset Link</Text>
+          <Text style={styles.buttonText}>Send Code</Text>
         )}
       </TouchableOpacity>
 

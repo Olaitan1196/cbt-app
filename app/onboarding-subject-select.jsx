@@ -12,10 +12,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
 import { getSubjectsForExamBody, getExamBodyById } from '../utils/dynamicData';
 import { saveStudentSelections, markOnboardingComplete } from '../utils/onboarding';
+import { getSubjectRules, getSelectionError } from '../constants/subjectRules';
 import { supabase } from '../lib/supabase';
 
 export default function OnboardingSubjectSelectScreen({ navigation, route }) {
-  const { selectedExam } = route.params;
+  const { selectedExam, mustReselect } = route.params;
+  const rules = getSubjectRules(selectedExam.id);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -42,6 +44,11 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
       // Get subjects for this exam body
       const subjectsData = await getSubjectsForExamBody(selectedExam.id);
       setSubjects(subjectsData);
+      setSelectedSubjects(
+        subjectsData
+          .filter((s) => rules.compulsory.includes(s.name))
+          .map((s) => s.id)
+      );
     } catch (error) {
       console.error('Error loading data:', error);
       Alert.alert('Error', 'Failed to load subjects');
@@ -51,18 +58,37 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
   };
 
   const toggleSubject = (subjectId) => {
-    setSelectedSubjects((prev) => {
-      if (prev.includes(subjectId)) {
-        return prev.filter((id) => id !== subjectId);
-      } else {
-        return [...prev, subjectId];
-      }
-    });
+    const subject = subjects.find((s) => s.id === subjectId);
+
+    if (rules.compulsory.includes(subject?.name)) {
+      Alert.alert('Compulsory Subject', `${subject.name} cannot be removed.`);
+      return;
+    }
+
+    if (selectedSubjects.includes(subjectId)) {
+      setSelectedSubjects(selectedSubjects.filter((id) => id !== subjectId));
+      return;
+    }
+
+    if (selectedSubjects.length >= rules.max) {
+      Alert.alert(
+        'Limit Reached',
+        `You can select only ${rules.max} subjects. Remove one first.`
+      );
+      return;
+    }
+
+    setSelectedSubjects([...selectedSubjects, subjectId]);
   };
 
+  const selectionError = getSelectionError(
+    selectedExam.id,
+    subjects.filter((s) => selectedSubjects.includes(s.id)).map((s) => s.name)
+  );
+
   const handleContinue = async () => {
-    if (selectedSubjects.length === 0) {
-      Alert.alert('Select Subjects', 'Please select at least one subject.');
+    if (selectionError) {
+      Alert.alert('Select Subjects', selectionError);
       return;
     }
 
@@ -144,16 +170,20 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
     <ScrollView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={COLORS.primary} />
-        </TouchableOpacity>
+        {!mustReselect && (
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.backButton}
+          >
+            <Ionicons name="arrow-back" size={24} color={COLORS.primary} />
+          </TouchableOpacity>
+        )}
 
         <Text style={styles.title}>Select Your Subjects</Text>
         <Text style={styles.subtitle}>
-          Choose subjects you want to study for {examBody?.name}
+          {mustReselect
+            ? 'The subject rules have changed. Please select your subjects again.'
+            : `Choose subjects you want to study for ${examBody?.name || selectedExam.name}`}
         </Text>
 
         <View style={styles.progressBar}>
@@ -165,7 +195,7 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
       {/* Selected Count */}
       <View style={styles.countBadge}>
         <Text style={styles.countText}>
-          {selectedSubjects.length} subject{selectedSubjects.length !== 1 ? 's' : ''} selected
+          {selectedSubjects.length} of {rules.max === Infinity ? subjects.length : rules.max} subjects selected
         </Text>
       </View>
 
@@ -184,10 +214,10 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
       <TouchableOpacity
         style={[
           styles.button,
-          selectedSubjects.length === 0 && styles.buttonDisabled,
+          selectionError && styles.buttonDisabled,
         ]}
         onPress={handleContinue}
-        disabled={selectedSubjects.length === 0 || submitting}
+        disabled={!!selectionError || submitting}
       >
         {submitting ? (
           <ActivityIndicator color="#fff" />
@@ -200,9 +230,11 @@ export default function OnboardingSubjectSelectScreen({ navigation, route }) {
       </TouchableOpacity>
 
       {/* Skip Option */}
-      <TouchableOpacity onPress={() => navigation.replace('Dashboard')}>
-        <Text style={styles.skipLink}>Skip and choose later</Text>
-      </TouchableOpacity>
+      {!mustReselect && (
+        <TouchableOpacity onPress={() => navigation.replace('Dashboard')}>
+          <Text style={styles.skipLink}>Skip and choose later</Text>
+        </TouchableOpacity>
+      )}
     </ScrollView>
   );
 }

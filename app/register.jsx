@@ -24,7 +24,7 @@ export default function RegisterScreen({ navigation }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [classLevel, setClassLevel] = useState("SS3");
+  const [classLevel, setClassLevel] = useState("SSS3");
   const [state, setState] = useState(STATES[0]);
   const [lga, setLga] = useState(getLGAsForState(STATES[0])[0]);
   const [referralCode, setReferralCode] = useState("");

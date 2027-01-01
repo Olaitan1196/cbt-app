@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { getDb, downloadAndCacheQuestions } from '../database/localCache';
+import AppTextInput from '../components/AppTextInput';
 
 const QUESTION_COUNTS = [10, 20, 30, 50, 100];
 
@@ -34,6 +35,26 @@ const TopicFilterScreen = ({ route, navigation }) => {
   // Student choices inside modal
   const [selectedCount, setSelectedCount] = useState(null);
   const [selectedTimer, setSelectedTimer] = useState(null);
+
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
+  const from = Number(rangeFrom);
+  const to = Number(rangeTo);
+  const rangeValid = from >= 1 && to >= from && to <= availableCount;
+  const rangeSize = rangeValid ? to - from + 1 : 0;
+
+  // Each time the popup opens, start with the full range
+  useEffect(() => {
+    if (modalVisible) {
+      setRangeFrom('1');
+      setRangeTo(String(availableCount));
+    }
+  }, [modalVisible]);
+
+  const changeRange = (setter, text) => {
+    setter(text.replace(/[^0-9]/g, ''));
+    setSelectedCount(null);
+  };
   const [yearMode, setYearMode] = useState('all');
   // yearMode = 'all' means all years, 'range' means pick start and end year
   const [yearFrom, setYearFrom] = useState(null);
@@ -272,6 +293,10 @@ const TopicFilterScreen = ({ route, navigation }) => {
   };
 
   const handleStartQuiz = () => {
+    if (!rangeValid) {
+      alert(`Enter a range between 1 and ${availableCount}`);
+      return;
+    }
     if (!selectedCount) {
       alert('Please select the number of questions');
       return;
@@ -293,6 +318,8 @@ const TopicFilterScreen = ({ route, navigation }) => {
       timerMinutes: selectedTimer,
       yearFrom: null,
       yearTo: null,
+      rangeFrom: from,
+      rangeTo: to,
     });
   };
 
@@ -421,10 +448,28 @@ const TopicFilterScreen = ({ route, navigation }) => {
               </View>
 
               {/* ── NUMBER OF QUESTIONS ── */}
+              <Text style={styles.sectionLabel}>Question Range</Text>
+              <View style={[styles.countGrid, { alignItems: 'center' }]}>
+                <Text>From</Text>
+                <AppTextInput
+                  style={[styles.choiceButton, { minWidth: 80, textAlign: 'center' }]}
+                  value={rangeFrom}
+                  onChangeText={(t) => changeRange(setRangeFrom, t)}
+                  keyboardType="number-pad"
+                />
+                <Text>To</Text>
+                <AppTextInput
+                  style={[styles.choiceButton, { minWidth: 80, textAlign: 'center' }]}
+                  value={rangeTo}
+                  onChangeText={(t) => changeRange(setRangeTo, t)}
+                  keyboardType="number-pad"
+                />
+              </View>
+
               <Text style={styles.sectionLabel}>Number of Questions</Text>
               <View style={styles.countGrid}>
                 {QUESTION_COUNTS.map((count) => {
-                  const isDisabled = availableCount < count;
+                  const isDisabled = rangeSize < count;
                   return (
                     <TouchableOpacity
                       key={count}
@@ -450,15 +495,15 @@ const TopicFilterScreen = ({ route, navigation }) => {
                 <TouchableOpacity
                   style={[
                     styles.choiceButton,
-                    selectedCount === availableCount && styles.choiceButtonActive,
+                    selectedCount === rangeSize && styles.choiceButtonActive,
                   ]}
-                  onPress={() => setSelectedCount(availableCount)}
+                  onPress={() => setSelectedCount(rangeSize)}
                 >
                   <Text style={[
                     styles.choiceButtonText,
-                    selectedCount === availableCount && styles.choiceButtonTextActive,
+                    selectedCount === rangeSize && styles.choiceButtonTextActive,
                   ]}>
-                    All ({availableCount})
+                    All ({rangeSize})
                   </Text>
                 </TouchableOpacity>
               </View>
